@@ -1,0 +1,148 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --primary: #0f766e;
+  --primary-hover: #0b5d57;
+  --primary-2: #14b8a6;
+  --accent-sky: #0284c7;
+  --bg: #f5f9f8;
+  --surface: #ffffff;
+  --mint-soft: #e7f5f0;
+  --amber-soft: #fef5e6;
+  --glass-bg: #ffffff;
+  --glass-sub-bg: #f3f7f6;
+  --glass-border: rgba(23, 52, 56, 0.09);
+  --glass-highlight: rgba(255, 255, 255, 0.9);
+  --text: #173438;
+  --muted: #567075;
+  --border: rgba(23, 52, 56, 0.11);
+  --ok: #15803d;
+  --warn: #b45309;
+  --bad: #dc2626;
+  --emergency: #991b1b;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --shadow-glass:
+    0 1px 3px rgba(23, 52, 56, 0.04),
+    0 10px 26px -12px rgba(23, 52, 56, 0.1);
+}
+
+[data-theme="dark"] {
+  --primary: #14b8a6;
+  --primary-hover: #0d9488;
+  --primary-2: #2dd4bf;
+  --bg: #071417;
+  --surface: #0e2024;
+  --mint-soft: rgba(20, 184, 166, 0.14);
+  --amber-soft: rgba(245, 158, 11, 0.14);
+  --glass-bg: #0e2024;
+  --glass-sub-bg: #142b31;
+  --glass-border: rgba(94, 234, 212, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
+  --text: #ecfdf9;
+  --muted: #93b5ba;
+  --border: rgba(94, 234, 212, 0.16);
+  --shadow-glass:
+    0 4px 12px rgba(0, 0, 0, 0.4),
+    0 20px 40px -16px rgba(0, 0, 0, 0.65);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  overflow-x: hidden;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(50% 42% at 12% 0%, rgba(231, 245, 240, 0.85), transparent 70%),
+    radial-gradient(45% 40% at 92% 100%, rgba(231, 245, 240, 0.7), transparent 72%);
+  color: var(--text);
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+[data-theme="dark"] body {
+  background-image:
+    radial-gradient(50% 45% at 10% 10%, rgba(13, 148, 136, 0.2), transparent 70%),
+    radial-gradient(46% 42% at 88% 14%, rgba(2, 132, 199, 0.16), transparent 70%);
+}
+
+[data-large-font="true"] body,
+[data-large-font="true"] {
+  font-size: 18.5px;
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Manrope", "Inter", system-ui, sans-serif;
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-panel,
+.card-surface {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+.glass-sub {
+  background: var(--glass-sub-bg);
+  border: 1px solid var(--border);
+}
+
+.glass-cta {
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 8px 20px -6px rgba(15, 118, 110, 0.45);
+}
+
+.glass-cta:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scaleY(0.45);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-wave-bar {
+  animation: voiceWave 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-wave-bar {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

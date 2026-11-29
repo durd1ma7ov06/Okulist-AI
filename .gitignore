@@ -1,0 +1,30 @@
+# Env
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+*.db
+*.sqlite3
+
+# Node / Web
+node_modules/
+web/dist/
+web/.vite/
+*.log
+
+# ML / Data
+ml/data/raw/
+ml/models/
+*.onnx
+*.wav
+*.mp3
+*.webm
+*.mp4
+
