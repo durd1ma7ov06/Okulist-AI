@@ -17,13 +17,14 @@ import {
   logMarToSnellen,
 } from '../lib/optotype'
 import { playCue, playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
-import type { EyeCode, EyeTestResultPayload, LangCode, OptotypeLetter, RowTrialRecord } from '../types'
+import type { EyeCode, EyeTestResultPayload, LangCode, LetterAlphabet, OptotypeLetter, RowTrialRecord } from '../types'
 import { BrandMark } from './BrandMark'
 import { OptotypeSvg } from './OptotypeSvg'
 
 interface KioskVisionTestViewProps {
   lang: LangCode
   eye: EyeCode
+  alphabet?: LetterAlphabet
   stepLabel: string
   pxPerMm: number
   distanceMm: number
@@ -60,6 +61,7 @@ function voiceStatusLabel(state: VoiceStatusState, lastLabel: string | null, lan
 export function KioskVisionTestView({
   lang,
   eye,
+  alphabet = 'sivtsev',
   stepLabel,
   pxPerMm,
   distanceMm,
@@ -74,7 +76,9 @@ export function KioskVisionTestView({
 
   const [rowIdx, setRowIdx] = useState(START_ROW_INDEX)
   const [trialIdx, setTrialIdx] = useState(0)
-  const [rowLetters, setRowLetters] = useState<OptotypeLetter[]>(() => generateRowLetters(MAX_TRIALS_PER_ROW))
+  const [rowLetters, setRowLetters] = useState<OptotypeLetter[]>(() =>
+    generateRowLetters(MAX_TRIALS_PER_ROW, undefined, alphabet),
+  )
   const [correctCount, setCorrectCount] = useState(0)
   const [consecutiveFail, setConsecutiveFail] = useState(false)
   const [timeLeft, setTimeLeft] = useState(TRIAL_TIMEOUT_SECONDS)
@@ -213,7 +217,7 @@ export function KioskVisionTestView({
         }
 
         setRowIdx(step.nextRowIndex)
-        setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter))
+        setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter, alphabet))
         setTrialIdx(0)
         setCorrectCount(0)
         setConsecutiveFail(!rowPassed)
@@ -222,7 +226,7 @@ export function KioskVisionTestView({
         trialStartRef.current = performance.now()
       }, 780)
     },
-    [consecutiveFail, correctCount, currentLetter, currentLogMar, eye, isRu, onComplete, rowIdx, trialIdx],
+    [alphabet, consecutiveFail, correctCount, currentLetter, currentLogMar, eye, isRu, onComplete, rowIdx, trialIdx],
   )
 
   const handleVoiceCommand = useCallback(
@@ -248,6 +252,7 @@ export function KioskVisionTestView({
 
   const voice = useVoiceCommand({
     lang,
+    alphabet,
     sessionId,
     expectedLabel: currentLetter,
     enabled: !paused && !completedRef.current && micRetryKey >= 0,
@@ -330,7 +335,7 @@ export function KioskVisionTestView({
 
         <div className="flex items-center gap-2">
           <span className="rounded-lg bg-slate-100 px-3 py-1.5 font-mono-num text-xs font-bold text-[#14243A]">
-            {(distanceMm / 1000).toFixed(1).replace('.0', '')} m • {logMarToSnellen(currentLogMar)} • {timeLeft}s
+            V={logMarToDecimal(currentLogMar).toFixed(1)} • {logMarToSnellen(currentLogMar)} • {(distanceMm / 1000).toFixed(1).replace('.0', '')} m • {timeLeft}s
           </span>
           <button
             type="button"

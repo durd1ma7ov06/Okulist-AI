@@ -69,6 +69,7 @@ import type {
   EyeTestResultPayload,
   HistoryItem,
   LangCode,
+  LetterAlphabet,
   MeOverview,
   Profile,
   ScreeningSuite,
@@ -136,6 +137,7 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('entry')
 
   const [testMode, setTestMode] = useState<TestMode>('letters')
+  const [alphabet, setAlphabet] = useState<LetterAlphabet>('sivtsev')
   const [sessionKind, setSessionKind] = useState<SessionKind>('combined')
   const [suite, setSuite] = useState<ScreeningSuite>('quick')
   const [voiceEnabled, setVoiceEnabled] = useState(true)
@@ -382,6 +384,9 @@ export function App() {
 
   const beginScreening = async (data: IntakeSurveyResult | PrepStartPayload) => {
     const fullSurvey = 'screenHours' in data ? data : null
+    if ('alphabet' in data && data.alphabet) {
+      setAlphabet(data.alphabet)
+    }
     const birthYear = fullSurvey?.birthYear ??
       profiles.find((profile) => profile.id === selectedProfileId)?.birth_year ?? null
     setIntakeData({ fullName: data.fullName, birthYear })
@@ -1180,6 +1185,7 @@ export function App() {
               lang={lang}
               eye="OD"
               mode={testMode}
+              alphabet={alphabet}
               pxPerMm={pxPerMm}
               distanceMm={distanceMm}
               sessionId={sessionId}
@@ -1249,6 +1255,7 @@ export function App() {
               lang={lang}
               eye="OS"
               mode={testMode}
+              alphabet={alphabet}
               pxPerMm={pxPerMm}
               distanceMm={distanceMm}
               sessionId={sessionId}

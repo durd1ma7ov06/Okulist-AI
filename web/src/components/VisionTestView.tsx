@@ -41,6 +41,7 @@ import type {
   EyeCode,
   EyeTestResultPayload,
   LangCode,
+  LetterAlphabet,
   OptotypeLetter,
   RowTrialRecord,
   TestMode,
@@ -51,6 +52,7 @@ interface VisionTestViewProps {
   lang: LangCode
   eye: EyeCode
   mode: TestMode
+  alphabet?: LetterAlphabet
   pxPerMm: number
   distanceMm: number
   sessionId: string | null
@@ -118,6 +120,7 @@ export function VisionTestView({
   lang,
   eye,
   mode,
+  alphabet = 'sivtsev',
   pxPerMm,
   distanceMm,
   sessionId,
@@ -147,7 +150,7 @@ export function VisionTestView({
 
   const [items, setItems] = useState<(OptotypeLetter | Direction)[]>(() =>
     mode === 'letters'
-      ? generateRowLetters(MAX_TRIALS_PER_ROW)
+      ? generateRowLetters(MAX_TRIALS_PER_ROW, Math.random, alphabet)
       : generateRowDirections(MAX_TRIALS_PER_ROW),
   )
   const completedRowsRef = useRef<RowTrialRecord[]>([])
@@ -315,19 +318,24 @@ export function VisionTestView({
           setSecondsLeft(TRIAL_TIMEOUT_SECONDS)
           setItems(
             mode === 'letters'
-              ? generateRowLetters(MAX_TRIALS_PER_ROW)
+              ? generateRowLetters(MAX_TRIALS_PER_ROW, Math.random, alphabet)
               : generateRowDirections(MAX_TRIALS_PER_ROW),
           )
         }
       }, advanceDelay)
     },
-    [currentLogMar, finishEye, isRu, items, mode, muted, rowIndex, t.directions.unknown, trialIndex],
+    [alphabet, currentLogMar, finishEye, isRu, items, mode, muted, rowIndex, t.directions.unknown, trialIndex],
   )
 
   const voice = useVoiceCommand({
     enabled: mode === 'letters' ? true : voiceEnabled,
     paused: pausedForTts || userPaused || eyeGuardWarning !== null,
-    vocab: mode === 'letters' ? 'letters' : 'directions',
+    vocab:
+      mode === 'letters'
+        ? alphabet === 'sivtsev'
+          ? 'sivtsev'
+          : 'letters'
+        : 'directions',
     lang,
     sessionId,
     expected: String(items[trialIndex]),

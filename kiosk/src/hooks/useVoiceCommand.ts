@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { sendKioskSttChunk } from '../lib/kioskApi'
 import { isKioskSpeaking } from '../lib/tts'
 import { matchLetterCommand } from '../lib/vocabMatcher'
-import type { LangCode } from '../types'
+import type { LangCode, LetterAlphabet } from '../types'
 
 export type VoiceStatusState =
   | 'idle'
@@ -16,6 +16,7 @@ export type VoiceStatusState =
 
 export interface UseVoiceCommandOptions {
   lang: LangCode
+  alphabet?: LetterAlphabet
   sessionId: string | null
   expectedLabel?: string
   enabled: boolean
@@ -29,7 +30,8 @@ interface SpeechRecognitionAlternativeLike {
 
 interface SpeechRecognitionResultLike {
   isFinal: boolean
-  0: SpeechRecognitionAlternativeLike
+  length: number
+  [index: number]: SpeechRecognitionAlternativeLike | undefined
 }
 
 interface SpeechRecognitionEventLike {
@@ -120,6 +122,7 @@ function encodeWav16k(samples: Float32Array): Blob {
  */
 export function useVoiceCommand({
   lang,
+  alphabet = 'latin',
   sessionId,
   expectedLabel,
   enabled,
@@ -149,10 +152,10 @@ export function useVoiceCommand({
   const inFlightServerRef = useRef(false)
 
   const mapTranscriptToCommand = useCallback((raw: string): string | null => {
-    const match = matchLetterCommand(raw)
+    const match = matchLetterCommand(raw, alphabet)
     if (!match) return null
     return match.type === 'letter' ? match.letter : match.command
-  }, [])
+  }, [alphabet])
 
   const normalizeServerLabel = useCallback((serverLabel: string | null, rawText: string): string | null => {
     if (serverLabel === 'unknown') return 'CANNOT_SEE'
@@ -230,33 +233,38 @@ export function useVoiceCommand({
       streamRef.current = stream
       setState('listening')
 
-      // Optional browser SpeechRecognition fast-path for Russian or supported Android/Chrome tablets
+      // Fast browser SpeechRecognition with 5 alternatives alongside server Gemini/Whisper STT
       const SR = getSpeechRecognitionCtor()
-      if (SR && lang === 'ru') {
+      if (SR) {
         const startSR = () => {
           if (cancelled || !enabledRef.current) return
           try {
             const rec = new SR()
-            rec.lang = 'ru-RU'
+            rec.lang = alphabet === 'sivtsev' || lang === 'ru' ? 'ru-RU' : 'en-US'
             rec.continuous = true
             rec.interimResults = true
-            rec.maxAlternatives = 2
+            rec.maxAlternatives = 5
             rec.onresult = (ev) => {
               if (!enabledRef.current || isKioskSpeaking() || Date.now() < cooldownUntilRef.current) return
               const lastIdx = ev.results.length - 1
               const item = ev.results[lastIdx]
-              if (!item || !item[0]?.transcript) return
-              const transcript = item[0].transcript
-              const mapped = mapTranscriptToCommand(transcript)
-              if (mapped && item.isFinal) {
-                cooldownUntilRef.current = Date.now() + 900
-                setLastLabel(mapped)
-                setLastTranscript(transcript)
-                setState('recognized')
-                onCommandRef.current(mapped, item[0].confidence ?? 0.85, 'browser', transcript)
-                setTimeout(() => {
-                  if (!cancelled && enabledRef.current) setState('listening')
-                }, 480)
+              if (!item || !item.isFinal) return
+              for (let a = 0; a < item.length; a++) {
+                const alt = item[a]
+                const transcript = alt?.transcript?.trim()
+                if (!transcript) continue
+                const mapped = mapTranscriptToCommand(transcript)
+                if (mapped) {
+                  cooldownUntilRef.current = Date.now() + 900
+                  setLastLabel(mapped)
+                  setLastTranscript(transcript)
+                  setState('recognized')
+                  onCommandRef.current(mapped, alt?.confidence ?? 0.85, 'browser', transcript)
+                  setTimeout(() => {
+                    if (!cancelled && enabledRef.current) setState('listening')
+                  }, 480)
+                  return
+                }
               }
             }
             rec.onerror = () => {}
@@ -315,8 +323,8 @@ export function useVoiceCommand({
             const wavBlob = encodeWav16k(samples)
             const fd = new FormData()
             fd.append('audio', wavBlob, 'utterance.wav')
-            fd.append('vocab', 'letters')
-            fd.append('lang', lang)
+            fd.append('vocab', alphabet === 'sivtsev' ? 'sivtsev' : 'letters')
+            fd.append('lang', alphabet === 'sivtsev' ? 'ru' : lang)
             if (sessionIdRef.current) fd.append('session_id', sessionIdRef.current)
             if (expectedRef.current) fd.append('expected', expectedRef.current)
 
@@ -446,7 +454,7 @@ export function useVoiceCommand({
       cancelled = true
       stopAll()
     }
-  }, [enabled, lang, mapTranscriptToCommand, normalizeServerLabel, stopAll])
+  }, [alphabet, enabled, lang, mapTranscriptToCommand, normalizeServerLabel, stopAll])
 
   return {
     state,

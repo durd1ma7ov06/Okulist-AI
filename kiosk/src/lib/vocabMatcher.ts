@@ -1,4 +1,4 @@
-import type { OptotypeLetter } from '../types'
+import type { LetterAlphabet, OptotypeLetter, SivtsevLetter } from '../types'
 
 export type ControlCommand = 'CANNOT_SEE' | 'REPEAT' | 'STOP'
 
@@ -7,7 +7,7 @@ export type LetterMatchResult =
   | { type: 'control'; command: ControlCommand }
   | null
 
-const LETTER_ALIASES: Record<OptotypeLetter, string[]> = {
+const LATIN_ALIASES: Record<string, string[]> = {
   A: ['a', 'aa', 'aaa', 'ah', 'ey', 'ay', 'ha', 'а', 'аа', 'ах', 'альфа', 'alfa', 'anor', 'olma'],
   O: ['o', 'oo', 'ooo', 'ou', 'о', 'оо', 'оу', '0', 'ноль', 'nol', 'ольга', 'olga', 'oltin'],
   U: ['u', 'uu', 'uuu', 'yu', 'у', 'уу', 'ю', 'ульяна', 'ulugbek', 'uy'],
@@ -18,6 +18,15 @@ const LETTER_ALIASES: Record<OptotypeLetter, string[]> = {
   R: ['r', 'rr', 'er', 'air', 'are', 'ar', 'err', 'ra', 're', 'р', 'эр', 'ар', 'ир', 'ер', 'ра', 'ре', 'роман', 'romeo', 'randa'],
   N: ['n', 'nn', 'en', 'end', 'enn', 'an', 'in', 'am', 'em', 'and', 'ne', 'na', 'н', 'эн', 'ен', 'на', 'не', 'николай', 'november', 'non', 'nur'],
   D: ['d', 'dd', 'de', 'dee', 'day', 'di', 'da', 'д', 'дэ', 'де', 'ди', 'да', 'дмитрий', 'delta', 'daraxt', 'dunyo'],
+}
+
+const SIVTSEV_ALIASES: Record<SivtsevLetter, string[]> = {
+  Ш: ['ш', 'ша', 'ши', 'ше', 'шу', 'щ', 'ща', 'sh', 'sha', 'shi', 'she', 'shapka', 'shish'],
+  Б: ['б', 'бэ', 'бе', 'ба', 'би', 'b', 'be', 'ba', 'bo', '6', 'bars'],
+  М: ['м', 'эм', 'ма', 'ме', 'ми', 'мэ', 'm', 'em', 'ma', 'mak'],
+  Н: ['н', 'эн', 'ен', 'на', 'не', 'ни', 'n', 'en', 'in', 'an', 'non', 'nota'],
+  К: ['к', 'ка', 'ке', 'ки', 'ко', 'k', 'ka', 'ke', 'kay', 'kitob', 'kilo'],
+  Ы: ['ы', 'ыи', 'и', 'i', 'iy', 'ii', 'yeri', 'qattiq i', 'tverdiy i', 'bi'],
 }
 
 const CONTROL_ALIASES: Record<ControlCommand, string[]> = {
@@ -60,7 +69,10 @@ function normalizeText(raw: string): string {
     .trim()
 }
 
-export function matchLetterCommand(rawTranscript: string): LetterMatchResult {
+export function matchLetterCommand(
+  rawTranscript: string,
+  alphabet: LetterAlphabet = 'latin',
+): LetterMatchResult {
   const norm = normalizeText(rawTranscript)
   if (!norm) return null
 
@@ -78,20 +90,24 @@ export function matchLetterCommand(rawTranscript: string): LetterMatchResult {
 
   const phrase = tokens.join(' ')
   const candidates = [phrase, ...tokens.slice().reverse()]
+  const activeMap = (alphabet === 'sivtsev' ? SIVTSEV_ALIASES : LATIN_ALIASES) as Record<
+    string,
+    string[]
+  >
 
   for (const cand of candidates) {
-    for (const [letter, aliases] of Object.entries(LETTER_ALIASES) as [OptotypeLetter, string[]][]) {
+    for (const [letter, aliases] of Object.entries(activeMap)) {
       if (aliases.includes(cand)) {
-        return { type: 'letter', letter }
+        return { type: 'letter', letter: letter as OptotypeLetter }
       }
     }
   }
 
   // Substring match ONLY for unambiguous multi-char keyword aliases >= 3 chars
-  for (const [letter, aliases] of Object.entries(LETTER_ALIASES) as [OptotypeLetter, string[]][]) {
+  for (const [letter, aliases] of Object.entries(activeMap)) {
     for (const alias of aliases) {
       if (alias.length >= 3 && phrase.includes(alias)) {
-        return { type: 'letter', letter }
+        return { type: 'letter', letter: letter as OptotypeLetter }
       }
     }
   }

@@ -20,6 +20,7 @@ import type {
   KioskBootstrapConfig,
   KioskFinishResponse,
   LangCode,
+  LetterAlphabet,
 } from './types'
 
 type KioskStep =
@@ -55,6 +56,7 @@ export default function App() {
   const [step, setStep] = useState<KioskStep>('idle')
   const [patientName, setPatientName] = useState<string>('')
   const [usesGlasses, setUsesGlasses] = useState<boolean>(false)
+  const [alphabet, setAlphabet] = useState<LetterAlphabet>('sivtsev')
   const [emergencyFlags, setEmergencyFlags] = useState<string[]>([])
   const [lightingOk, setLightingOk] = useState(true)
 
@@ -145,6 +147,7 @@ export default function App() {
   const handlePrepOdReady = async (opts: {
     lightingOk: boolean
     usesGlasses?: boolean
+    alphabet?: LetterAlphabet
     emergencyFlags?: string[]
   }) => {
     if (startInFlight.current) return
@@ -153,6 +156,7 @@ export default function App() {
     setStartError('')
     const nextGlasses = opts.usesGlasses ?? usesGlasses
     const nextFlags = opts.emergencyFlags ?? emergencyFlags
+    if (opts.alphabet) setAlphabet(opts.alphabet)
     setLightingOk(opts.lightingOk)
     setUsesGlasses(nextGlasses)
     setEmergencyFlags(nextFlags)
@@ -313,6 +317,7 @@ export default function App() {
               voiceEnabled={voiceEnabled}
               showGlassesQuestion
               initialUsesGlasses={usesGlasses}
+              initialAlphabet={alphabet}
               busy={startBusy}
               error={startError}
               onBack={() => setStep('intake')}
@@ -327,6 +332,7 @@ export default function App() {
             <KioskVisionTestView
               lang={lang}
               eye="OD"
+              alphabet={alphabet}
               stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Правый глаз' : '3-qadam / 4 • O‘ng ko‘z (OD)'}
               pxPerMm={config.px_per_mm}
               distanceMm={config.distance_mm}
@@ -359,6 +365,7 @@ export default function App() {
             <KioskVisionTestView
               lang={lang}
               eye="OS"
+              alphabet={alphabet}
               stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Левый глаз' : '3-qadam / 4 • Chap ko‘z (OS)'}
               pxPerMm={config.px_per_mm}
               distanceMm={config.distance_mm}

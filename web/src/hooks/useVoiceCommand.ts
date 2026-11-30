@@ -29,6 +29,7 @@ interface UseVoiceCommandOptions {
 interface SpeechRecognitionLike {
   continuous: boolean
   interimResults: boolean
+  maxAlternatives?: number
   lang: string
   onresult: ((ev: {
     results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>
@@ -82,8 +83,11 @@ export function useVoiceCommand({
   expectedRef.current = expected
 
   const srLocales = useMemo(
-    () => lang === 'ru' ? ['ru-RU', 'en-US'] : ['uz-UZ', 'ru-RU', 'en-US'],
-    [lang],
+    () =>
+      vocab === 'sivtsev' || lang === 'ru'
+        ? ['ru-RU', 'en-US']
+        : ['uz-UZ', 'ru-RU', 'en-US'],
+    [lang, vocab],
   )
   const activeTrial = trialKey ?? expected ?? vocab
   if (activeTrialRef.current !== activeTrial) {
@@ -238,23 +242,31 @@ export function useVoiceCommand({
     const rec = new SR()
     rec.continuous = true
     rec.interimResults = false
+    rec.maxAlternatives = 5
     rec.lang = activeLocale
 
     rec.onresult = (event) => {
       if (Date.now() < cooldownUntilRef.current) return
       const latest = event.results[event.results.length - 1]
       if (!latest?.isFinal || acceptedTrialRef.current === activeTrialRef.current) return
-      const transcript = latest?.[0]?.transcript?.trim() ?? ''
-      if (!transcript) return
-      setLastTranscript(transcript)
 
-      const matched = matchVocab(transcript, vocab)
-      if (matched.label && matched.confidence >= 0.78) {
-        markMatched(matched.label, transcript)
-      } else {
-        setVoiceState('unrecognized')
-        onUnrecognizedRef.current?.(transcript)
+      const alts: string[] = []
+      for (let i = 0; i < latest.length; i++) {
+        const txt = latest[i]?.transcript?.trim()
+        if (txt) alts.push(txt)
       }
+      if (alts.length === 0) return
+      setLastTranscript(alts[0])
+
+      for (const alt of alts) {
+        const matched = matchVocab(alt, vocab)
+        if (matched.label && matched.confidence >= 0.78) {
+          markMatched(matched.label, alt)
+          return
+        }
+      }
+      setVoiceState('unrecognized')
+      onUnrecognizedRef.current?.(alts[0])
     }
 
     rec.onerror = (ev) => {

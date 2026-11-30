@@ -57,6 +57,19 @@ const VOCAB_SYNONYMS: Record<VocabType, Record<string, string[]>> = {
       'ne vizhu', 'ne znayu', 'keyingi', 'keyingisi', 'skip',
     ],
   },
+  sivtsev: {
+    Ш: ['ш', 'ша', 'ши', 'ше', 'шу', 'щ', 'ща', 'sh', 'sha', 'shi', 'she', 'shapka', 'shish'],
+    Б: ['б', 'бэ', 'бе', 'ба', 'би', 'b', 'be', 'ba', 'bo', '6', 'bars'],
+    М: ['м', 'эм', 'ма', 'ме', 'ми', 'мэ', 'm', 'em', 'ma', 'mak'],
+    Н: ['н', 'эн', 'ен', 'на', 'не', 'ни', 'n', 'en', 'in', 'an', 'non', 'nota'],
+    К: ['к', 'ка', 'ке', 'ки', 'ко', 'k', 'ka', 'ke', 'kay', 'kitob', 'kilo'],
+    Ы: ['ы', 'ыи', 'и', 'i', 'iy', 'ii', 'yeri', 'qattiq i', 'tverdiy i', 'bi'],
+    unknown: [
+      'bilmayman', 'bilmadim', "ko'rmadim", 'kormadim', "ko'rmayman", 'korolmayman',
+      "ko'rinmayapti", 'korinmayapti', "ko'rinmaydi", 'korinmaydi', 'xira',
+      'ne vizhu', 'ne znayu', 'keyingi', 'keyingisi', 'skip',
+    ],
+  },
 }
 
 export function normalizeText(raw: string): string {

@@ -1,11 +1,13 @@
 """Audio decoding, VAD trimming, and faster-whisper closed-vocab STT."""
 
+import base64
 import io
 import time
 import wave
 from dataclasses import dataclass
 
 import av
+import httpx
 import numpy as np
 
 from app.config import get_settings
@@ -93,15 +95,94 @@ class SttResult:
 
 HOTWORDS_BY_VOCAB: dict[str, str] = {
     "letters": "A, O, U, K, L, T, Z, R, N, D, a, o, u, ka, el, te, zet, er, en, in, an, de, ko'rinmayapti, ko'rmadim, bilmayman, а о у к л т з р н д",
+    "sivtsev": "Ш, Б, М, Н, К, Ы, ша, бэ, эм, эн, ка, ы, и, не вижу, ko'rinmayapti, bilmayman",
     "directions": "tepa, past, o'ng, chap, yuqori, quyi, vverx, vniz, pravo, levo, bilmayman",
     "digits": "nol, bir, ikki, uch, to'rt, besh, olti, yetti, sakkiz, to'qqiz",
 }
 
-INITIAL_PROMPT_BY_VOCAB: dict[str, str] = {
-    "letters": "A, O, U, K, L, T, Z, R, N, D",
+INITIAL_PROMPT_BY_VOCAB: dict[str, str | None] = {
+    "letters": None,
+    "sivtsev": None,
     "directions": "Yo'nalish javobi:",
     "digits": "Son javobi:",
 }
+
+
+def _pcm_to_wav_bytes(pcm: np.ndarray, sr: int = 16000) -> bytes:
+    int16_pcm = np.clip(pcm * 32767.0, -32768, 32767).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(int16_pcm.tobytes())
+    return buf.getvalue()
+
+
+def _gemini_classify_letter(wav_bytes: bytes, vocab_name: str, settings) -> tuple[str | None, str]:
+    api_key = (getattr(settings, "ai_api_key", "") or "").strip()
+    if not api_key or getattr(settings, "environment", "") == "test":
+        return None, ""
+    if vocab_name == "sivtsev":
+        choices = "Ш, Б, М, Н, К, Ы"
+        prompt = (
+            "The user is taking an eye-chart vision test (Sivtsev-Golovin Cyrillic chart) "
+            "speaking in Uzbek or Russian. They spoke ONE letter from ONLY this set: "
+            f"{choices} (or said they cannot see it -> UNKNOWN). "
+            "Note: Uzbek/Russian speakers often pronounce Ы as 'ы', 'и', 'i', or 'yeri', and Ш as 'sha', Б as 'be', М as 'em', Н as 'en', К as 'ka'. "
+            "Reply with ONLY a single character from {Ш, Б, М, Н, К, Ы}, or UNKNOWN, or NONE if silent/unclear."
+        )
+    else:
+        choices = "A, O, U, K, L, T, Z, R, N, D"
+        prompt = (
+            "The user is taking an eye-chart vision test speaking in Uzbek, Russian, or English. "
+            "They spoke ONE letter from ONLY this set: "
+            f"{choices} (or said they cannot see it -> UNKNOWN). "
+            "Reply with ONLY a single uppercase Latin letter from {A, O, U, K, L, T, Z, R, N, D}, or UNKNOWN, or NONE if silent/unclear."
+        )
+
+    model_name = getattr(settings, "ai_model", "gemini-2.5-flash") or "gemini-2.5-flash"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+    payload = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {
+                        "inlineData": {
+                            "mimeType": "audio/wav",
+                            "data": base64.b64encode(wav_bytes).decode("ascii"),
+                        }
+                    },
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.0,
+            "maxOutputTokens": 12,
+            "thinkingConfig": {"thinkingBudget": 0},
+        },
+    }
+    try:
+        resp = httpx.post(url, json=payload, timeout=2.6)
+        if resp.status_code != 200:
+            return None, ""
+        data = resp.json()
+        raw = (
+            data.get("candidates", [{}])[0]
+            .get("content", {})
+            .get("parts", [{}])[0]
+            .get("text", "")
+            .strip()
+        )
+        if not raw or "NONE" in raw.upper():
+            return None, raw
+        if "UNKNOWN" in raw.upper():
+            return "unknown", raw
+        m = match_vocab(raw, vocab_name)
+        return m.label, raw
+    except Exception:
+        return None, ""
 
 
 def _run_whisper_pass(
@@ -159,12 +240,25 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | Non
     pad = np.zeros(4000, dtype=np.float32)
     padded_pcm = np.concatenate([pad, pcm, pad])
 
+    settings = get_settings()
+    if vocab_name in ("letters", "sivtsev") and getattr(settings, "ai_api_key", ""):
+        wav_for_gemini = _pcm_to_wav_bytes(padded_pcm)
+        gem_label, gem_raw = _gemini_classify_letter(wav_for_gemini, vocab_name, settings)
+        if gem_label is not None:
+            return SttResult(
+                label=gem_label,
+                confidence=0.95,
+                raw_transcript=gem_raw or gem_label,
+                engine="gemini-audio",
+                latency_ms=int((time.perf_counter() - t0) * 1000),
+            )
+
     model = _get_whisper_model()
     hotwords = HOTWORDS_BY_VOCAB.get(vocab_name)
     prompt = INITIAL_PROMPT_BY_VOCAB.get(vocab_name)
 
-    if lang_hint == "ru":
-        pass_langs: list[str | None] = ["ru", None]
+    if vocab_name == "sivtsev" or lang_hint == "ru":
+        pass_langs: list[str | None] = ["ru"] if vocab_name == "sivtsev" else ["ru", None]
     else:
         pass_langs = [None, "en"]
 

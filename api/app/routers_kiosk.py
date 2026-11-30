@@ -444,7 +444,7 @@ async def kiosk_stt_command(
     db: AsyncSession = Depends(get_db),
 ) -> SttCommandResponse:
     """Kiosk-authenticated voice recognition wrapper forwarding audio chunks to local Whisper STT."""
-    if vocab not in ("directions", "digits", "letters"):
+    if vocab not in ("directions", "digits", "letters", "sivtsev"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported vocab")
 
     audio_bytes = await audio.read()

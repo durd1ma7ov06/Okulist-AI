@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, Eye, Glasses, LogO
 import { useEffect, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
 import { playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
-import type { EyeCode, LangCode } from '../types'
+import type { EyeCode, LangCode, LetterAlphabet } from '../types'
 import { BrandMark } from './BrandMark'
 
 interface KioskPrepViewProps {
@@ -12,12 +12,18 @@ interface KioskPrepViewProps {
   distanceCm: number
   voiceEnabled: boolean
   initialUsesGlasses?: boolean | null
+  initialAlphabet?: LetterAlphabet
   showGlassesQuestion?: boolean
   busy?: boolean
   error?: string
   onBack: () => void
   onExit: () => void
-  onReady: (opts: { lightingOk: boolean; usesGlasses?: boolean; emergencyFlags?: string[] }) => void
+  onReady: (opts: {
+    lightingOk: boolean
+    usesGlasses?: boolean
+    alphabet?: LetterAlphabet
+    emergencyFlags?: string[]
+  }) => void
 }
 
 const RED_FLAGS = [
@@ -44,6 +50,7 @@ export function KioskPrepView({
   distanceCm,
   voiceEnabled,
   initialUsesGlasses = false,
+  initialAlphabet = 'sivtsev',
   showGlassesQuestion = false,
   busy = false,
   error = '',
@@ -62,6 +69,7 @@ export function KioskPrepView({
   const camActive = reading.status !== 'unavailable' && reading.status !== 'initializing'
   const brightnessOk = reading.brightnessOk
   const [usesGlasses, setUsesGlasses] = useState<boolean>(Boolean(initialUsesGlasses))
+  const [alphabet, setAlphabet] = useState<LetterAlphabet>(initialAlphabet)
   const [flags, setFlags] = useState<string[]>([])
   const [emergencyModal, setEmergencyModal] = useState(false)
 
@@ -83,6 +91,7 @@ export function KioskPrepView({
     onReady({
       lightingOk: brightnessOk,
       usesGlasses: showGlassesQuestion ? usesGlasses : undefined,
+      alphabet: showGlassesQuestion ? alphabet : undefined,
       emergencyFlags: showGlassesQuestion ? flags : undefined,
     })
   }
@@ -207,6 +216,41 @@ export function KioskPrepView({
           {showGlassesQuestion && (
             <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[#F7FAF9] p-4">
               <div className="flex items-center gap-2 text-sm font-bold text-[#14243A]">
+                <Eye size={16} className="text-[#008F87]" />
+                <span>{isRu ? 'Таблица букв' : 'Harflar jadvali'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAlphabet('sivtsev')}
+                  className={`flex min-h-[52px] flex-col items-start justify-center rounded-xl border-2 px-3.5 py-2 text-left transition ${
+                    alphabet === 'sivtsev'
+                      ? 'border-[#008F87] bg-[#008F87] text-white'
+                      : 'border-[var(--border)] bg-white text-[#14243A]'
+                  }`}
+                >
+                  <span className="text-sm font-extrabold">{isRu ? 'Сивцев–Головин' : 'Sivtsev–Golovin'}</span>
+                  <span className={`text-xs font-semibold ${alphabet === 'sivtsev' ? 'text-white/85' : 'text-[var(--muted)]'}`}>
+                    Ш Б М Н К Ы
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAlphabet('latin')}
+                  className={`flex min-h-[52px] flex-col items-start justify-center rounded-xl border-2 px-3.5 py-2 text-left transition ${
+                    alphabet === 'latin'
+                      ? 'border-[#008F87] bg-[#008F87] text-white'
+                      : 'border-[var(--border)] bg-white text-[#14243A]'
+                  }`}
+                >
+                  <span className="text-sm font-extrabold">{isRu ? 'Латинская (Sloan)' : 'Lotin harflari'}</span>
+                  <span className={`text-xs font-semibold ${alphabet === 'latin' ? 'text-white/85' : 'text-[var(--muted)]'}`}>
+                    A O U K L T Z R N D
+                  </span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 pt-1 text-sm font-bold text-[#14243A]">
                 <Glasses size={16} className="text-[#008F87]" />
                 <span>{isRu ? 'Вы носите очки или линзы?' : 'Ko‘zoynak taqasizmi?'}</span>
               </div>

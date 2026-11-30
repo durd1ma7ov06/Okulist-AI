@@ -1,4 +1,4 @@
-import type { Direction, OptotypeLetter } from '../types'
+import type { Direction, LetterAlphabet, OptotypeLetter, SivtsevLetter } from '../types'
 
 /** Standard ISO/IEC 7810 ID-1 bank card width in mm */
 export const BANK_CARD_WIDTH_MM = 85.6
@@ -17,6 +17,9 @@ export const ALL_DIRECTIONS: Direction[] = ['up', 'down', 'right', 'left']
 export const OPTOTYPE_LETTERS: OptotypeLetter[] = [
   'A', 'O', 'U', 'K', 'L', 'T', 'Z', 'R', 'N', 'D',
 ]
+
+/** Classic 6 Sivtsev-Golovin Cyrillic clinical optotypes */
+export const SIVTSEV_LETTERS: SivtsevLetter[] = ['Ш', 'Б', 'М', 'Н', 'К', 'Ы']
 
 export interface AutoViewingProfile {
   deviceKind: 'mobile' | 'tablet' | 'desktop'
@@ -103,13 +106,16 @@ export function generateRowDirections(
 export function generateRowLetters(
   count: number = MAX_TRIALS_PER_ROW,
   rng: () => number = Math.random,
+  alphabet: LetterAlphabet = 'latin',
 ): OptotypeLetter[] {
+  const poolSource: OptotypeLetter[] =
+    alphabet === 'sivtsev' ? SIVTSEV_LETTERS : OPTOTYPE_LETTERS
   const result: OptotypeLetter[] = []
   for (let i = 0; i < count; i++) {
     const prev = i > 0 ? result[i - 1] : null
     const candidates = prev
-      ? OPTOTYPE_LETTERS.filter((l) => l !== prev)
-      : OPTOTYPE_LETTERS
+      ? poolSource.filter((l) => l !== prev)
+      : poolSource
     result.push(candidates[Math.floor(rng() * candidates.length)])
   }
   return result

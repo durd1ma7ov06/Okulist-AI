@@ -46,6 +46,11 @@ describe('Kiosk multilingual voice command matcher', () => {
     expect(matchLetterCommand('zet')).toEqual({ type: 'letter', letter: 'Z' })
     expect(matchLetterCommand('альфа')).toEqual({ type: 'letter', letter: 'A' })
     expect(matchLetterCommand('дмитрий')).toEqual({ type: 'letter', letter: 'D' })
+    expect(matchLetterCommand('ша', 'sivtsev')).toEqual({ type: 'letter', letter: 'Ш' })
+    expect(matchLetterCommand('бэ', 'sivtsev')).toEqual({ type: 'letter', letter: 'Б' })
+    expect(matchLetterCommand('эм', 'sivtsev')).toEqual({ type: 'letter', letter: 'М' })
+    expect(matchLetterCommand('эн', 'sivtsev')).toEqual({ type: 'letter', letter: 'Н' })
+    expect(matchLetterCommand('ы', 'sivtsev')).toEqual({ type: 'letter', letter: 'Ы' })
     expect(matchLetterCommand("ko'rinmayapti")).toEqual({
       type: 'control',
       command: 'CANNOT_SEE',

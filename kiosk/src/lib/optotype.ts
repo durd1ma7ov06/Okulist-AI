@@ -1,12 +1,13 @@
-import type { OptotypeLetter } from '../types'
+import type { LetterAlphabet, OptotypeLetter, SivtsevLetter } from '../types'
 
 /** 10 LogMAR levels from 0.9 (~0.13) down to 0.0 (1.0) in 0.1 steps. */
 export const LOGMAR_ROWS: number[] = [0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0.0]
 
 export const OPTOTYPE_LETTERS: OptotypeLetter[] = ['A', 'O', 'U', 'K', 'L', 'T', 'Z', 'R', 'N', 'D']
+export const SIVTSEV_LETTERS: SivtsevLetter[] = ['Ш', 'Б', 'М', 'Н', 'К', 'Ы']
 
 export const MAX_TRIALS_PER_ROW = 5
-export const START_ROW_INDEX = 4 // logMAR 0.5 (~0.32 decimal)
+export const START_ROW_INDEX = 2 // logMAR 0.7 (~0.2 decimal) -> clearly large start shrinking down to 0.0 (1.0)
 export const TRIAL_TIMEOUT_SECONDS = 12
 
 const ARC_MINUTE_RADIANS = Math.PI / (180 * 60)
@@ -47,11 +48,14 @@ export function assessOptotypeRenderability(sizePx: number): {
 export function generateRowLetters(
   count: number = MAX_TRIALS_PER_ROW,
   excludePrev?: OptotypeLetter,
+  alphabet: LetterAlphabet = 'latin',
 ): OptotypeLetter[] {
+  const sourcePool: OptotypeLetter[] =
+    alphabet === 'sivtsev' ? SIVTSEV_LETTERS : OPTOTYPE_LETTERS
   const out: OptotypeLetter[] = []
   let prev: OptotypeLetter | undefined = excludePrev
   for (let i = 0; i < count; i++) {
-    const pool = prev ? OPTOTYPE_LETTERS.filter((c) => c !== prev) : OPTOTYPE_LETTERS
+    const pool = prev ? sourcePool.filter((c) => c !== prev) : sourcePool
     const pick = pool[Math.floor(Math.random() * pool.length)]
     out.push(pick)
     prev = pick

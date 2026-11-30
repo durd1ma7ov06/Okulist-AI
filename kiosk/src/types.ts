@@ -1,6 +1,8 @@
 export type LangCode = 'uz-latn' | 'ru'
 export type EyeCode = 'OD' | 'OS'
-export type OptotypeLetter = 'A' | 'O' | 'U' | 'K' | 'L' | 'T' | 'Z' | 'R' | 'N' | 'D'
+export type LetterAlphabet = 'sivtsev' | 'latin'
+export type SivtsevLetter = 'Ш' | 'Б' | 'М' | 'Н' | 'К' | 'Ы'
+export type OptotypeLetter = 'A' | 'O' | 'U' | 'K' | 'L' | 'T' | 'Z' | 'R' | 'N' | 'D' | SivtsevLetter
 export type SeverityLevel = 'green' | 'yellow' | 'red' | 'emergency' | 'incomplete' | 'invalid'
 
 export interface KioskBootstrapConfig {

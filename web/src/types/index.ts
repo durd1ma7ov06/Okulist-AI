@@ -1,10 +1,12 @@
 export type LangCode = 'uz-latn' | 'uz-cyrl' | 'ru'
 export type EyeCode = 'OD' | 'OS'
 export type Direction = 'up' | 'down' | 'right' | 'left'
-export type OptotypeLetter = 'A' | 'O' | 'U' | 'K' | 'L' | 'T' | 'Z' | 'R' | 'N' | 'D'
+export type LetterAlphabet = 'sivtsev' | 'latin'
+export type SivtsevLetter = 'Ш' | 'Б' | 'М' | 'Н' | 'К' | 'Ы'
+export type OptotypeLetter = 'A' | 'O' | 'U' | 'K' | 'L' | 'T' | 'Z' | 'R' | 'N' | 'D' | SivtsevLetter
 export type TestMode = 'letters' | 'e_chart'
 export type ScreeningSuite = 'quick' | 'full'
-export type VocabType = 'letters' | 'directions' | 'digits'
+export type VocabType = 'letters' | 'sivtsev' | 'directions' | 'digits'
 export type Severity = 'green' | 'yellow' | 'red' | 'emergency'
 
 export type SessionKind = 'letters' | 'e_chart' | 'color' | 'combined' | 'full'

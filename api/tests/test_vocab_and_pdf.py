@@ -34,6 +34,12 @@ def test_normalize_and_match_letters():
     assert match_vocab("te", "letters").label == "T"
     assert match_vocab("de", "letters").label == "D"
     assert match_vocab("da", "letters").label == "D"
+    assert match_vocab("ша", "sivtsev").label == "Ш"
+    assert match_vocab("бэ", "sivtsev").label == "Б"
+    assert match_vocab("эм", "sivtsev").label == "М"
+    assert match_vocab("эн", "sivtsev").label == "Н"
+    assert match_vocab("ка", "sivtsev").label == "К"
+    assert match_vocab("ы", "sivtsev").label == "Ы"
     # Whisper silence hallucinations must be rejected
     assert match_vocab("Thank you.", "letters").label is None
     assert match_vocab("Thanks for watching!", "letters").label is None

@@ -11,12 +11,13 @@ import {
   Sun,
 } from 'lucide-react'
 import { useState } from 'react'
-import type { LangCode, SessionKind } from '../types'
+import type { LangCode, LetterAlphabet, SessionKind } from '../types'
 
 export interface PrepStartPayload {
   fullName: string
   usesGlasses: boolean
   urgentSymptoms: boolean
+  alphabet: LetterAlphabet
 }
 
 interface TestPrepViewProps {
@@ -46,6 +47,7 @@ export function TestPrepView({
   const [fullName, setFullName] = useState(initialName)
   const [usesGlasses, setUsesGlasses] = useState(initialGlasses)
   const [urgentSymptoms, setUrgentSymptoms] = useState(false)
+  const [alphabet, setAlphabet] = useState<LetterAlphabet>('sivtsev')
 
   const [micStatus, setMicStatus] = useState<'idle' | 'checking' | 'granted' | 'denied'>('idle')
   const [nameError, setNameError] = useState(false)
@@ -77,7 +79,7 @@ export function TestPrepView({
     setNameError(false)
 
     if (urgentSymptoms) {
-      await onStart({ fullName: cleanName, usesGlasses, urgentSymptoms: true })
+      await onStart({ fullName: cleanName, usesGlasses, urgentSymptoms: true, alphabet })
       return
     }
 
@@ -86,7 +88,7 @@ export function TestPrepView({
       if (!granted) return
     }
 
-    await onStart({ fullName: cleanName, usesGlasses, urgentSymptoms: false })
+    await onStart({ fullName: cleanName, usesGlasses, urgentSymptoms: false, alphabet })
   }
 
   const title =
@@ -190,6 +192,48 @@ export function TestPrepView({
                 </div>
               </div>
               <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+            </div>
+          )}
+
+          {sessionKind !== 'color' && sessionKind !== 'e_chart' && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]/75 p-4">
+              <p className="text-xs font-bold text-[var(--muted)]">
+                {isRu ? 'Таблица букв' : 'Harflar jadvali'}
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setAlphabet('sivtsev')}
+                  className={`rounded-xl border-2 px-3 py-2.5 text-left transition ${
+                    alphabet === 'sivtsev'
+                      ? 'border-[var(--primary)] bg-[var(--mint-soft)]'
+                      : 'border-[var(--border)] bg-[var(--surface)]'
+                  }`}
+                >
+                  <p className="text-xs font-extrabold">
+                    {isRu ? 'Сивцев–Головин' : 'Sivtsev–Golovin'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-semibold text-[var(--muted)]">
+                    Ш Б М Н К Ы
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAlphabet('latin')}
+                  className={`rounded-xl border-2 px-3 py-2.5 text-left transition ${
+                    alphabet === 'latin'
+                      ? 'border-[var(--primary)] bg-[var(--mint-soft)]'
+                      : 'border-[var(--border)] bg-[var(--surface)]'
+                  }`}
+                >
+                  <p className="text-xs font-extrabold">
+                    {isRu ? 'Латинская (Sloan)' : 'Lotin harflari'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] font-semibold text-[var(--muted)]">
+                    A O U K L T Z R N D
+                  </p>
+                </button>
+              </div>
             </div>
           )}
 
