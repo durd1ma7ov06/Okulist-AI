@@ -1,14 +1,21 @@
 """Modular FastAPI routes for Faza 1, 3, 5, 6, 7, 8 (Locations, Consents, AI Chat, Doctor Portal, Care Chat)."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import hmac
 import html
+import json
+import os
 from typing import Any
 
+import httpx
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user
+from app.auth import create_access_token, get_current_user
+from app.config import get_settings
 from app.db import get_db
 from app.models import (
     AccessAudit,
@@ -23,6 +30,7 @@ from app.models import (
     DoctorArea,
     ExerciseCatalog,
     EyeExerciseLog,
+    KioskDevice,
     Location,
     Profile,
     Session,
@@ -35,6 +43,7 @@ from app.schemas import (
     AiChatMessageRequest,
     AiConversationOut,
     AiMessageOut,
+    AuthTelegramResponse,
     CareMessageCreateRequest,
     CareMessageOut,
     CareRelationshipOut,
@@ -54,6 +63,7 @@ from app.schemas import (
     HistorySessionItem,
     LocationOut,
     ProfileOut,
+    UserOut,
 )
 from app.security import (
     assert_doctor_can_access_profile,
@@ -64,7 +74,12 @@ from app.security import (
     require_user_role,
 )
 from app.services.ai_advisor import build_doctor_evidence_draft, reply_patient_ai_chat
-from app.services.catalog import ensure_seed_exercises, ensure_seed_locations
+from app.services.catalog import (
+    ensure_seed_default_reviewer,
+    ensure_seed_exercises,
+    ensure_seed_locations,
+)
+from app.services.emailer import send_clinical_review_email
 
 router = APIRouter()
 
@@ -627,7 +642,7 @@ async def admin_assign_doctor_area(
 
     reg = (await db.execute(select(Location).where(Location.id == body.region_id, Location.level == "region"))).scalar_one_or_none()
     if not reg:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Noto'g'ri region_id")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Noto'g'ri region_id")
     if body.district_id:
         dist = (
             await db.execute(
@@ -637,7 +652,7 @@ async def admin_assign_doctor_area(
             )
         ).scalar_one_or_none()
         if not dist:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Tuman viloyatga mos emas")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Tuman viloyatga mos emas")
     if body.mahalla_id:
         mah = (
             await db.execute(
@@ -647,7 +662,7 @@ async def admin_assign_doctor_area(
             )
         ).scalar_one_or_none()
         if not mah:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Mahalla tumanga mos emas")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Mahalla tumanga mos emas")
 
     area = DoctorArea(
         doctor_id=doc.id,
@@ -675,7 +690,8 @@ async def list_available_doctors(
         areas = (
             await db.execute(select(DoctorArea).where(DoctorArea.doctor_id == d.id))
         ).scalars().all()
-        if region_id and not any(a.region_id == region_id for a in areas):
+        is_global_reviewer = d.license_reference == "OKL-TEKSHIRUVCHI-01"
+        if region_id and not is_global_reviewer and not any(a.region_id == region_id for a in areas):
             continue
         loc_ids = [x for a in areas for x in (a.region_id, a.district_id, a.mahalla_id) if x]
         loc_map = {}
@@ -690,6 +706,8 @@ async def list_available_doctors(
             )
             for a in areas
         ]
+        if is_global_reviewer and not area_labels:
+            area_labels = ["Barcha hududlar"]
         out.append(
             DoctorSummaryOut(
                 id=d.id,
@@ -1136,6 +1154,30 @@ async def upsert_clinical_review(
 
     await db.commit()
     await db.refresh(rv)
+
+    if body.approved_for_patient:
+        try:
+            owner_row = (
+                await db.execute(
+                    select(User, Profile)
+                    .join(Profile, Profile.user_id == User.id)
+                    .where(Profile.id == sess.profile_id)
+                )
+            ).first()
+            if owner_row:
+                owner_user, owner_prof = owner_row
+                if owner_user.email:
+                    await send_clinical_review_email(
+                        to_email=owner_user.email,
+                        patient_name=owner_prof.display_name or "Foydalanuvchi",
+                        reviewer_name=doc.full_name,
+                        review_status=rv.review_status,
+                        clinical_note=body.clinical_note.strip(),
+                        lang=owner_user.lang,
+                    )
+        except Exception:
+            pass
+
     return ClinicalReviewOut(
         id=rv.id,
         session_id=rv.session_id,
@@ -1323,4 +1365,221 @@ async def update_care_thread_status(
     thread.updated_at = datetime.now(timezone.utc)
     await db.commit()
     return {"status": thread.status}
+
+
+class StaffLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+@router.post("/api/auth/staff-login", response_model=AuthTelegramResponse)
+async def staff_login(
+    body: StaffLoginRequest,
+    db: AsyncSession = Depends(get_db),
+) -> AuthTelegramResponse:
+    """Authenticate Tekshiruvchi / Super Admin using configured login & password."""
+    cfg = get_settings()
+    uname = body.username.strip().lower()
+    check_rate_limit(f"staff_login:{uname}", max_requests=12, window_seconds=300)
+
+    expected_user = cfg.staff_login_username.strip().lower()
+    expected_pass = cfg.staff_login_password
+    if (
+        not expected_pass
+        or not hmac.compare_digest(uname.encode("utf-8"), expected_user.encode("utf-8"))
+        or not hmac.compare_digest(body.password.encode("utf-8"), expected_pass.encode("utf-8"))
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Login yoki parol noto'g'ri",
+        )
+
+    user, profile, _ = await ensure_seed_default_reviewer(db)
+    token = create_access_token(user.id, user.telegram_id, cfg)
+    return AuthTelegramResponse(
+        access_token=token,
+        user=UserOut(
+            id=user.id,
+            telegram_id=user.telegram_id,
+            telegram_username=user.telegram_username,
+            phone=user.phone,
+            phone_verified=user.phone_verified_at is not None,
+            email=user.email,
+            email_verified=user.email_verified_at is not None,
+            has_password=True,
+            telegram_linked=bool(user.telegram_id and user.telegram_id > 0 and user.telegram_id != 999000111),
+            role=user.role,
+            partner_id=user.partner_id,
+            lang=user.lang,
+            consent_at=user.consent_at,
+            voice_train_consent=user.voice_train_consent,
+            large_font=user.large_font,
+        ),
+        default_profile_id=profile.id,
+    )
+
+
+_ADMIN_TZ = timezone(timedelta(hours=5), "Asia/Tashkent")
+
+
+def _local_day(value: datetime) -> str:
+    aware = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return aware.astimezone(_ADMIN_TZ).date().isoformat()
+
+
+async def _admin_overview_data(db: AsyncSession, days: int) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    today = now.astimezone(_ADMIN_TZ).date()
+    first_day = today - timedelta(days=days - 1)
+    period_start = datetime.combine(first_day, datetime.min.time(), _ADMIN_TZ).astimezone(timezone.utc)
+    today_start = datetime.combine(today, datetime.min.time(), _ADMIN_TZ).astimezone(timezone.utc)
+
+    total_users = int((await db.scalar(select(func.count(User.id)).where(User.role == "patient"))) or 0)
+    total_profiles = int((await db.scalar(select(func.count(Profile.id)))) or 0)
+    total_completed = int((await db.scalar(select(func.count(Session.id)).where(Session.finished_at.is_not(None)))) or 0)
+    kiosk_sessions = int((await db.scalar(select(func.count(Session.id)).where(Session.finished_at.is_not(None), Session.kiosk_device_id.is_not(None)))) or 0)
+    today_sessions = int((await db.scalar(select(func.count(Session.id)).where(Session.finished_at >= today_start))) or 0)
+    awaiting_review = int((await db.scalar(select(func.count(Session.id)).where(Session.finished_at.is_not(None), Session.clinical_review_status == "clinical_review_required"))) or 0)
+    started_period = int((await db.scalar(select(func.count(Session.id)).where(Session.started_at >= period_start))) or 0)
+    completed_started_period = int((await db.scalar(select(func.count(Session.id)).where(Session.started_at >= period_start, Session.finished_at.is_not(None)))) or 0)
+
+    registrations = (await db.execute(select(User.created_at).where(User.role == "patient", User.created_at >= period_start))).scalars().all()
+    period_sessions = (await db.execute(select(Session.profile_id, Session.finished_at, Session.overall, Session.kiosk_device_id).where(Session.finished_at >= period_start))).all()
+    daily = { (first_day + timedelta(days=i)).isoformat(): {"date": (first_day + timedelta(days=i)).isoformat(), "users": 0, "screenings": 0} for i in range(days) }
+    for created_at in registrations:
+        day = _local_day(created_at)
+        if day in daily:
+            daily[day]["users"] += 1
+    severity = {"green": 0, "yellow": 0, "red": 0, "emergency": 0, "unknown": 0}
+    sources = {"kiosk": 0, "web_miniapp": 0}
+    screened_profiles: set[str] = set()
+    for profile_id, finished_at, overall, kiosk_device_id in period_sessions:
+        day = _local_day(finished_at)
+        if day in daily:
+            daily[day]["screenings"] += 1
+        severity[overall if overall in severity else "unknown"] += 1
+        sources["kiosk" if kiosk_device_id else "web_miniapp"] += 1
+        screened_profiles.add(profile_id)
+
+    gender = {"female": 0, "male": 0, "undisclosed": 0}
+    age = {"under_18": 0, "18_39": 0, "40_59": 0, "60_plus": 0, "unknown": 0}
+    demographics = (await db.execute(select(Profile.gender, Profile.birth_year))).all()
+    for gender_value, birth_year in demographics:
+        gender[gender_value if gender_value in ("female", "male") else "undisclosed"] += 1
+        years = today.year - birth_year if birth_year and 1900 <= birth_year <= today.year else None
+        bucket = "unknown" if years is None else "under_18" if years < 18 else "18_39" if years < 40 else "40_59" if years < 60 else "60_plus"
+        age[bucket] += 1
+
+    devices = (await db.execute(select(KioskDevice).order_by(KioskDevice.last_seen_at.desc().nullslast(), KioskDevice.created_at.desc()))).scalars().all()
+    recent_slice = (await db.execute(select(Session).where(Session.finished_at.is_not(None)).order_by(Session.finished_at.desc()).limit(12))).scalars().all()
+    recent_rows = [{
+        "session_id": s.id,
+        "display_name": "Anonim skrining",
+        "source": "kiosk" if s.kiosk_device_id else "web_miniapp",
+        "overall": s.overall,
+        "finished_at": s.finished_at.isoformat() if s.finished_at else None,
+    } for s in recent_slice]
+
+    return {
+        "period_days": days, "timezone": "Asia/Tashkent", "generated_at": now.isoformat(),
+        "total_users": total_users, "total_profiles": total_profiles,
+        "total_completed_sessions": total_completed, "kiosk_sessions": kiosk_sessions,
+        "today_sessions": today_sessions, "awaiting_review": awaiting_review,
+        "period_sessions": len(period_sessions), "new_users_period": len(registrations),
+        "screened_profiles_period": len(screened_profiles), "started_sessions_period": started_period,
+        "completion_rate": round(completed_started_period / started_period * 100, 1) if started_period else 0,
+        "breakdown": severity, "sources": sources, "gender": gender, "age": age,
+        "daily": list(daily.values()),
+        "kiosk_devices": [{
+            "id": d.id, "device_code": d.device_code, "display_name": d.clinic_name,
+            "location_label": f"{d.distance_mm} mm", "status": "active" if d.is_active else "inactive",
+            "last_seen_at": d.last_seen_at.isoformat() if d.last_seen_at else None, "app_version": None,
+        } for d in devices],
+        "recent_sessions": recent_rows,
+    }
+
+
+@router.get("/api/admin/overview", response_model=dict)
+async def get_admin_overview(
+    days: int = 30,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    require_user_role(user, ("platform_admin",))
+    if days not in (7, 30, 90):
+        raise HTTPException(status_code=422, detail="days 7, 30 yoki 90 bo‘lishi kerak")
+    data = await _admin_overview_data(db, days)
+    await record_access_audit(db, user.id, user.role, None, "view_admin_overview", f"days={days}")
+    await db.commit()
+    return data
+
+
+class AdminAssistantRequest(BaseModel):
+    topic: str = Field(pattern="^(overview|trend|risk|demographics|devices)$")
+    days: int = Field(default=30, ge=7, le=90)
+
+
+@router.post("/api/admin/assistant", response_model=dict)
+async def admin_assistant(
+    body: AdminAssistantRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    require_user_role(user, ("platform_admin",))
+    if body.days not in (7, 30, 90):
+        raise HTTPException(status_code=422, detail="days 7, 30 yoki 90 bo‘lishi kerak")
+    data = await _admin_overview_data(db, body.days)
+    await record_access_audit(db, user.id, user.role, None, "admin_aggregate_assistant", f"topic={body.topic}:days={body.days}")
+    await db.commit()
+    topic = body.topic
+    totals = {
+        "period_days": body.days, "registered_patients": data["total_users"],
+        "profiles": data["total_profiles"], "new_patients": data["new_users_period"],
+        "screenings": data["period_sessions"], "screened_profiles": data["screened_profiles_period"],
+        "severity": data["breakdown"], "sources": data["sources"],
+        "gender": data["gender"], "age": data["age"],
+        "review_queue": data["awaiting_review"],
+        "daily": data["daily"],
+        "devices": len(data["kiosk_devices"]),
+    }
+    fallback = {
+        "overview": f"So‘nggi {body.days} kunda {data['new_users_period']} yangi foydalanuvchi va {data['period_sessions']} yakunlangan skrining bor. {data['screened_profiles_period']} profil tekshiruvdan o‘tgan. Bu tibbiy tashxis emas.",
+        "trend": f"So‘nggi {body.days} kunlik jadvalda jami {data['period_sessions']} skrining bor. Kunlik o‘zgarishni diagrammada ko‘ring; kam ma’lumotdan trend xulosasi chiqarmang.",
+        "risk": f"Davrda sariq {data['breakdown']['yellow']}, qizil {data['breakdown']['red']}, shoshilinch {data['breakdown']['emergency']} skrining qayd etilgan. Bu skrining darajalari, klinik tashxis emas; tekshiruvchi navbatini ko‘ring.",
+        "demographics": f"Profil bo‘yicha ayol {data['gender']['female']}, erkak {data['gender']['male']}, jinsini ko‘rsatmagan {data['gender']['undisclosed']}. Bu ma’lumot faqat profil egasi kiritgan qiymatlarga asoslangan.",
+        "devices": f"Davrda qurilmadan {data['sources']['kiosk']}, sayt/MiniAppdan {data['sources']['web_miniapp']} skrining yakunlangan. Jami {len(data['kiosk_devices'])} qurilma ro‘yxatda.",
+    }[topic]
+    cfg = get_settings()
+    if os.getenv("ADMIN_AI_EXTERNAL_ENABLED", "").lower() != "true" or not cfg.ai_api_key or data["total_profiles"] < 10 or data["period_sessions"] < 10:
+        return {"answer": fallback, "source": "local_aggregate"}
+    # No names, identifiers, messages, or individual medical results leave the server.
+    def private_count(value: int) -> int | str:
+        return value if value >= 10 else "under_10"
+
+    safe = {k: private_count(v) for k, v in totals.items() if isinstance(v, int) and k != "period_days"}
+    safe["period_days"] = body.days
+    for category in ("severity", "sources", "gender", "age"):
+        safe[category] = {key: private_count(value) for key, value in totals[category].items()}
+    prompt = (
+        "You are a health screening operations analyst. Answer in concise Uzbek Latin. "
+        "Use only the supplied aggregate counts; do not infer diagnoses, gender, or individual facts. "
+        "State the time period and one operational next step. If data is sparse, say so. "
+        "Never claim this is a medical diagnosis. Topic: " + topic + ". Data: " + json.dumps(safe)
+    )
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            if cfg.ai_provider == "openai":
+                response = await client.post(cfg.ai_api_url or "https://api.openai.com/v1/chat/completions", headers={"Authorization": f"Bearer {cfg.ai_api_key}"}, json={"model": cfg.ai_model, "messages": [{"role": "system", "content": prompt}], "temperature": 0.1, "max_tokens": 250})
+                response.raise_for_status()
+                answer = response.json()["choices"][0]["message"]["content"].strip()
+            else:
+                url = cfg.ai_api_url or f"https://generativelanguage.googleapis.com/v1beta/models/{cfg.ai_model}:generateContent"
+                response = await client.post(f"{url}?key={cfg.ai_api_key}", json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.1, "maxOutputTokens": 400}}, timeout=12.0)
+                response.raise_for_status()
+                answer = "\n".join(part.get("text", "") for part in response.json().get("candidates", [{}])[0].get("content", {}).get("parts", []) if part.get("text")).strip()
+        if answer:
+            return {"answer": answer[:1600], "source": "ai_aggregate"}
+    except (httpx.HTTPError, KeyError, IndexError, ValueError):
+        pass
+    return {"answer": fallback, "source": "local_aggregate"}
 

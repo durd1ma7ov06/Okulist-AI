@@ -1,24 +1,25 @@
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart2,
-  Building2,
+  Bell,
+  ChevronDown,
   Eye,
   Home,
+  LayoutGrid,
   MessageCircle,
-  MessageSquare,
-  Menu,
   Moon,
   PhoneCall,
   Settings,
   Sparkles,
-  Stethoscope,
   Sun,
   Trash2,
-  UserCheck,
-  X,
+  User as UserIcon,
 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { BrandMark } from './components/BrandMark'
+import { AdminPortal } from './components/AdminPortal'
 import { CalibrationView } from './components/CalibrationView'
 import { CareAndChatView } from './components/CareAndChatView'
 import { ColorTestView } from './components/ColorTestView'
@@ -30,10 +31,13 @@ import {
 } from './components/ExtraTestsView'
 import { EyeExercisesView } from './components/EyeExercisesView'
 import { HomeDashboardView } from './components/HomeDashboardView'
+import { HowItWorksView } from './components/HowItWorksView'
+import { LandingAndAuthView } from './components/LandingAndAuthView'
 import { IntakeSurveyView, type IntakeSurveyResult } from './components/IntakeSurveyView'
 import { ProfileView } from './components/ProfileView'
 import { ResultsHistoryView } from './components/ResultsHistoryView'
 import { ResultsView } from './components/ResultsView'
+import { TestPrepView, type PrepStartPayload } from './components/TestPrepView'
 import { TestsHubView } from './components/TestsHubView'
 import { VisionTestView } from './components/VisionTestView'
 import { translations } from './i18n/translations'
@@ -45,6 +49,8 @@ import {
   getEyeExercises,
   getHistory,
   getMeOverview,
+  hasAuthToken,
+  logoutSession,
   runJudgeDemoSeed,
   saveExtraResult,
   saveVAResult,
@@ -52,6 +58,7 @@ import {
   updateProfile,
 } from './lib/api'
 import { evaluateLocally } from './lib/localEvaluator'
+import { demoEvaluation, demoHistory, demoProfile } from './lib/demo'
 import { detectOptimalViewingProfile } from './lib/optotype'
 import { initTelegramWebApp, triggerHaptic } from './lib/telegram'
 import { playVoiceAnnouncement, stopVoiceAnnouncement } from './lib/tts'
@@ -72,6 +79,7 @@ import type {
 type Screen =
   | 'entry'
   | 'tests'
+  | 'test_prep'
   | 'intake_survey'
   | 'emergency_alert'
   | 'cover_left'
@@ -94,6 +102,7 @@ type Screen =
   | 'org_dashboard'
 
 const FLOW_PROGRESS: Partial<Record<Screen, number>> = {
+  test_prep: 10,
   intake_survey: 15,
   cover_left: 30,
   test_od: 48,
@@ -108,11 +117,21 @@ const FLOW_PROGRESS: Partial<Record<Screen, number>> = {
 
 export function App() {
   const [lang, setLang] = useState<LangCode>('uz-latn')
-  const [theme, setTheme] = useState<'light' | 'dark'>('light')
+  const [pathname, setPathname] = useState<string>(() => {
+    if (typeof window === 'undefined') return '/'
+    const p = window.location.pathname
+    if (p === '/app' || p === '/app/') return '/skrining'
+    return p
+  })
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+      return 'dark'
+    }
+    return 'light'
+  })
   const [largeFont, setLargeFont] = useState(false)
   const [voiceTrainConsent, setVoiceTrainConsent] = useState(false)
   const [screen, setScreen] = useState<Screen>('entry')
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const [testMode, setTestMode] = useState<TestMode>('letters')
   const [sessionKind, setSessionKind] = useState<SessionKind>('combined')
@@ -130,7 +149,7 @@ export function App() {
   const [exerciseSummary, setExerciseSummary] = useState<ExerciseSummary | null>(null)
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [selectedProfileId, setSelectedProfileId] = useState<string>('')
-  const [intakeData, setIntakeData] = useState<IntakeSurveyResult | null>(null)
+  const [intakeData, setIntakeData] = useState<Pick<IntakeSurveyResult, 'fullName' | 'birthYear'> | null>(null)
 
   const [deviceKind, setDeviceKind] = useState<'mobile' | 'tablet' | 'desktop'>('desktop')
   const [pxPerMm, setPxPerMm] = useState<number>(3.78)
@@ -145,6 +164,7 @@ export function App() {
   const [busy, setBusy] = useState(false)
 
   const t = translations[lang]
+  const isDemo = pathname === '/demo'
 
   useEffect(() => {
     if (!authReady || isOffline || !selectedProfileId) return
@@ -179,10 +199,26 @@ export function App() {
 
     const bootAuth = async () => {
       try {
+        if (window.location.pathname === '/demo' && (hasAuthToken() || tg.initData.trim())) {
+          window.history.replaceState({}, '', '/skrining')
+          setPathname('/skrining')
+        }
         // Inside Telegram WebApp, always authenticate via signed initData.
-        // Outside Telegram in regular browser, restore existing JWT session if still valid,
-        // otherwise authenticate an isolated per-browser account via client_key.
+        // Outside Telegram, restore a valid JWT or let the visitor choose login/registration.
         if (!tg.initData.trim()) {
+          if (window.location.pathname === '/demo' && !hasAuthToken()) {
+            const profile = demoProfile()
+            setProfiles([profile])
+            setSelectedProfileId(profile.id)
+            setHistoryItems(demoHistory('uz-latn'))
+            setIsOffline(true)
+            return
+          }
+          if (!hasAuthToken()) {
+            setCurrentUser(null)
+            setIsOffline(false)
+            return
+          }
           try {
             const ov = await getMeOverview()
             setCurrentUser(ov.user)
@@ -199,7 +235,9 @@ export function App() {
             setIsOffline(false)
             return
           } catch {
-            // Token missing or expired -> create/restore browser client_key account
+            setCurrentUser(null)
+            setIsOffline(false)
+            return
           }
         }
         const res = await authenticateTelegram(tg.initData, 'uz-latn')
@@ -232,6 +270,64 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    if (window.location.pathname === '/app' || window.location.pathname === '/app/') {
+      window.history.replaceState({}, '', `/skrining${window.location.search}${window.location.hash}`)
+      setPathname('/skrining')
+    } else if (window.location.pathname.startsWith('/qanday-ishlaydi')) {
+      window.history.replaceState({}, '', `/${window.location.search}${window.location.hash}`)
+      setPathname('/')
+    }
+    const onPop = () => {
+      if (window.location.pathname === '/demo' && !hasAuthToken()) {
+        const profile = demoProfile()
+        setCurrentUser(null)
+        setProfiles([profile])
+        setSelectedProfileId(profile.id)
+        setHistoryItems(demoHistory('uz-latn'))
+        setIsOffline(true)
+        setScreen('entry')
+      }
+      setPathname(window.location.pathname)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  const navigatePath = useCallback((nextPath: string) => {
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath)
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    }
+    setPathname(nextPath)
+  }, [])
+
+  const enterDemo = () => {
+    const profile = demoProfile()
+    setCurrentUser(null)
+    setMeOverview(null)
+    setProfiles([profile])
+    setSelectedProfileId(profile.id)
+    setHistoryItems(demoHistory(lang))
+    setEvaluation(null)
+    setSessionId(null)
+    setScreen('entry')
+    setIsOffline(true)
+    navigatePath('/demo')
+  }
+
+  const exitDemo = () => {
+    setProfiles([])
+    setSelectedProfileId('')
+    setHistoryItems([])
+    setEvaluation(null)
+    setSessionId(null)
+    setScreen('entry')
+    setIsOffline(false)
+    navigatePath('/')
+  }
 
   useEffect(() => {
     document.documentElement.setAttribute('data-large-font', String(largeFont))
@@ -268,9 +364,11 @@ export function App() {
     if (!isOffline) updateMe({ voice_train_consent: next }).catch(() => undefined)
   }
 
-  // After Ism Familiya + 5 questions -> auto-configure device & start test immediately (no card measurement!)
-  const handleIntakeSubmit = async (data: IntakeSurveyResult) => {
-    setIntakeData(data)
+  const beginScreening = async (data: IntakeSurveyResult | PrepStartPayload) => {
+    const fullSurvey = 'screenHours' in data ? data : null
+    const birthYear = fullSurvey?.birthYear ??
+      profiles.find((profile) => profile.id === selectedProfileId)?.birth_year ?? null
+    setIntakeData({ fullName: data.fullName, birthYear })
     triggerHaptic('light')
 
     if (data.urgentSymptoms) {
@@ -281,7 +379,9 @@ export function App() {
 
     const autoView = detectOptimalViewingProfile()
     const usePxPerMm = manualCalibrated ? pxPerMm : autoView.pxPerMm
-    const useDistanceMm = manualCalibrated ? distanceMm : autoView.distanceMm
+    const useDistanceMm = autoView.deviceKind === 'mobile'
+      ? 600
+      : manualCalibrated ? distanceMm : autoView.distanceMm
     setDeviceKind(autoView.deviceKind)
     setPxPerMm(usePxPerMm)
     setDistanceMm(useDistanceMm)
@@ -295,7 +395,7 @@ export function App() {
         await updateMe({ consent_accepted: true })
         await updateProfile(selectedProfileId, {
           display_name: data.fullName,
-          birth_year: data.birthYear ?? undefined,
+          birth_year: birthYear ?? undefined,
           uses_glasses: data.usesGlasses,
         })
         const sess = await createSession({
@@ -308,14 +408,16 @@ export function App() {
           input_mode: sessionKind === 'color' ? 'buttons' : 'voice',
         })
         setSessionId(sess.id)
-        await saveExtraResult(sess.id, 'survey', {
-          full_name: data.fullName,
-          screen_hours: data.screenHours,
-          dry_eyes: data.dryEyes,
-          blurry_vision: data.blurryVision,
-          family_history: data.familyHistory,
-          uses_glasses: data.usesGlasses,
-        })
+        if (fullSurvey) {
+          await saveExtraResult(sess.id, 'survey', {
+            full_name: data.fullName,
+            screen_hours: fullSurvey.screenHours,
+            dry_eyes: fullSurvey.dryEyes,
+            blurry_vision: fullSurvey.blurryVision,
+            family_history: fullSurvey.familyHistory,
+            uses_glasses: data.usesGlasses,
+          })
+        }
       } catch (err) {
         setSessionId(null)
         setSaveError(
@@ -334,6 +436,9 @@ export function App() {
       setScreen('cover_left')
     }
   }
+
+  const handleIntakeSubmit = (data: IntakeSurveyResult) => beginScreening(data)
+  const handlePrepStart = (data: PrepStartPayload) => beginScreening(data)
 
   const finalizeAll = async (finalOs: EyeTestResultPayload | null = osResult) => {
     setBusy(true)
@@ -415,6 +520,11 @@ export function App() {
   }
 
   const handleJudgeDemo = async () => {
+    if (isDemo) {
+      setEvaluation(demoEvaluation(lang))
+      setScreen('results')
+      return
+    }
     if (isOffline) return
     setBusy(true)
     try {
@@ -459,20 +569,21 @@ export function App() {
   }
 
   const progress = FLOW_PROGRESS[screen]
-  const activeDisplayName =
+  const rawDisplayName =
     intakeData?.fullName || profiles.find((p) => p.id === selectedProfileId)?.display_name || ''
+  const activeDisplayName =
+    rawDisplayName === 'Foydalanuvchi' || rawDisplayName === 'Пользователь' ? '' : rawDisplayName
 
   const startPatientTest = (kind: SessionKind) => {
     setActiveOrgId(null)
     setSessionKind(kind)
     setTestMode(kind === 'e_chart' ? 'e_chart' : 'letters')
     setSuite(kind === 'full' ? 'full' : 'quick')
-    setScreen('intake_survey')
+    setScreen('test_prep')
   }
 
   const navigateTo = (target: Screen) => {
     stopVoiceAnnouncement()
-    setMobileMenuOpen(false)
     if (target === 'history') {
       openHistory()
       return
@@ -485,101 +596,122 @@ export function App() {
 
   const patientNav = [
     { id: 'entry' as const, label: lang === 'ru' ? 'Главная' : 'Bosh sahifa', icon: Home },
-    { id: 'tests' as const, label: lang === 'ru' ? 'Тесты' : 'Testlar', icon: Eye },
+    { id: 'tests' as const, label: lang === 'ru' ? 'Тесты' : 'Testlar', icon: LayoutGrid },
     { id: 'history' as const, label: lang === 'ru' ? 'Результаты' : 'Natijalar', icon: BarChart2 },
     { id: 'ai_chat' as const, label: lang === 'ru' ? 'Чат' : 'Chat', icon: MessageCircle },
-    { id: 'profile' as const, label: lang === 'ru' ? 'Профиль' : 'Profil', icon: UserCheck },
+    { id: 'profile' as const, label: lang === 'ru' ? 'Профиль' : 'Profil', icon: UserIcon },
   ]
   const showPatientNav = [
     'entry', 'tests', 'history', 'ai_chat', 'care_chat', 'profile', 'exercises',
   ].includes(screen)
+  const isImmersiveFlow = [
+    'test_prep', 'intake_survey', 'emergency_alert', 'cover_left', 'test_od',
+    'cover_right', 'test_os', 'test_color', 'test_astig',
+    'test_amsler', 'test_near', 'results',
+  ].includes(screen)
 
-  const navGroups = [
-    {
-      heading: lang === 'ru' ? 'Пациент' : 'Bemor',
-      items: patientNav,
-    },
-    {
-      heading: lang === 'ru' ? 'Дополнительно' : "Qo'shimcha",
-      items: [
-        { id: 'care_chat' as const, label: lang === 'ru' ? 'Мой врач' : 'Shifokorim', icon: MessageSquare },
-        { id: 'exercises' as const, label: lang === 'ru' ? 'Отдых для глаз' : "Ko'zga dam", icon: Sparkles },
-      ],
-    },
-    {
-      heading: lang === 'ru' ? 'Экосистема' : 'Ekotizim',
-      items: [
-        { id: 'partner_portal' as const, label: lang === 'ru' ? 'Клиникам' : 'Hamkor portali', icon: Stethoscope },
-        { id: 'org_dashboard' as const, label: lang === 'ru' ? 'Организациям' : 'Tashkilot / Operator', icon: Building2 },
-        { id: 'settings' as const, label: t.settingsBtn, icon: Settings },
-      ],
-    },
-  ]
+  const isNavItemActive = (id: (typeof patientNav)[number]['id']) => {
+    if (screen === id) return true
+    if (id === 'ai_chat' && screen === 'care_chat') return true
+    if (id === 'history' && screen === 'results') return true
+    if (
+      id === 'tests' &&
+      [
+        'test_prep',
+        'intake_survey',
+        'cover_left',
+        'test_od',
+        'cover_right',
+        'test_os',
+        'test_color',
+        'test_astig',
+        'test_amsler',
+        'test_near',
+      ].includes(screen)
+    ) {
+      return true
+    }
+    return false
+  }
 
-  const renderSidebarInner = (isDrawer = false) => (
-    <div className="flex h-full flex-col justify-between gap-4">
-      <div>
-        <div className="mb-5 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => navigateTo('entry')}
-            className="flex items-center gap-2.5 text-left"
-          >
-            <div className="glass-cta flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl">
-              <Eye className="h-5 w-5" />
-            </div>
-            <div>
-              <span className="block font-[Manrope] text-lg font-extrabold tracking-tight leading-none">
-                {t.appTitle}
-              </span>
-              <span className="text-[11px] font-medium text-[var(--muted)]">
-                {lang === 'ru' ? 'Скрининг зрения' : "Ovozli ko'rish skriningi"}
-              </span>
-            </div>
-          </button>
-          {isDrawer && (
+  const renderDesktopSidebar = () => (
+    <aside className="hidden w-68 shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--surface)]/90 px-5 py-6 backdrop-blur-md lg:sticky lg:top-0 lg:flex lg:h-screen">
+      <div className="flex flex-col">
+        <button
+          type="button"
+          onClick={() => navigateTo('entry')}
+          className="mb-7 flex items-center gap-3 px-2 text-left"
+        >
+          <BrandMark className="h-10 w-10 shrink-0 shadow-xs" />
+          <div>
+            <span className="font-display block text-xl font-extrabold leading-none tracking-tight text-[var(--primary)]">
+              {t.appTitle}
+            </span>
+            <span className="mt-1 block text-[11px] font-semibold text-[var(--muted)]">
+              {lang === 'ru' ? 'Скрининг зрения' : 'Ko‘rish skriningi'}
+            </span>
+          </div>
+        </button>
+
+        <nav className="flex flex-col gap-1.5" aria-label="Main navigation">
+          {patientNav.map((item) => {
+            const Icon = item.icon
+            const active = isNavItemActive(item.id)
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTo(item.id)}
+                className={`relative flex min-h-[48px] items-center gap-3.5 rounded-xl px-4 text-left text-[15px] transition-colors ${
+                  active
+                    ? 'font-bold text-[var(--primary)]'
+                    : 'font-medium text-[var(--text)]/80 hover:bg-[var(--bg)]/80'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="desktop-nav-pill"
+                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-[var(--mint-soft)]"
+                  />
+                )}
+                <Icon className={`relative z-10 h-[18px] w-[18px] shrink-0 ${active ? 'text-[var(--primary)]' : 'text-[var(--muted)]'}`} />
+                <span className="relative z-10 flex-1 truncate">{item.label}</span>
+                {item.id === 'profile' && currentUser?.telegram_linked && (
+                  <span className="relative z-10 h-2 w-2 rounded-full bg-emerald-500" title="Bot synced" />
+                )}
+              </button>
+            )
+          })}
+        </nav>
+
+        <div className="mt-6 border-t border-[var(--border)] pt-4">
+          <p className="mb-2 px-4 text-[10.5px] font-bold uppercase tracking-wider text-[var(--muted)]">
+            {lang === 'ru' ? 'Дополнительно' : "Qo'shimcha"}
+          </p>
+          <div className="flex flex-col gap-1">
             <button
               type="button"
-              aria-label="Close menu"
-              onClick={() => setMobileMenuOpen(false)}
-              className="glass-sub flex h-9 w-9 items-center justify-center rounded-xl"
+              onClick={() => navigateTo('exercises')}
+              className={`flex min-h-[42px] items-center gap-3 rounded-xl px-4 text-left text-[13.5px] font-semibold transition-colors ${
+                screen === 'exercises' ? 'bg-[var(--mint-soft)] text-[var(--primary)]' : 'text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]'
+              }`}
             >
-              <X className="h-4 w-4" />
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span>{lang === 'ru' ? 'Отдых для глаз' : "Ko'zga dam"}</span>
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => navigateTo('settings')}
+              className={`flex min-h-[42px] items-center gap-3 rounded-xl px-4 text-left text-[13.5px] font-semibold transition-colors ${
+                screen === 'settings' ? 'bg-[var(--mint-soft)] text-[var(--primary)]' : 'text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--text)]'
+              }`}
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+              <span>{t.settingsBtn}</span>
+            </button>
+          </div>
         </div>
-
-        <nav className="flex flex-col gap-4" aria-label="Main navigation">
-          {navGroups.map((group) => (
-            <div key={group.heading} className="flex flex-col gap-1">
-              <span className="px-3 text-[10px] font-extrabold uppercase tracking-wider text-[var(--muted)]">
-                {group.heading}
-              </span>
-              {group.items.map((item) => {
-                const Icon = item.icon
-                const active = screen === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => navigateTo(item.id)}
-                    className={`flex min-h-[42px] items-center gap-2.5 rounded-2xl px-3.5 py-2 text-left text-xs font-bold transition-all ${
-                      active
-                        ? 'glass-cta shadow-sm'
-                        : 'text-[var(--text)]/80 hover:bg-white/40 dark:hover:bg-white/5'
-                    }`}
-                  >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-white' : 'text-[var(--primary)]'}`} />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {item.id === 'profile' && currentUser?.telegram_linked && (
-                      <span className="h-2 w-2 rounded-full bg-emerald-400" title="Bot synced" />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          ))}
-        </nav>
       </div>
 
       {/* Sidebar Bottom Footer: Lang & Dark Mode */}
@@ -610,85 +742,256 @@ export function App() {
         <button
           type="button"
           onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-          className="glass-sub flex min-h-[38px] items-center justify-between rounded-xl px-3 text-xs font-semibold"
+          className="glass-sub flex min-h-[36px] items-center justify-between rounded-xl px-3 text-xs font-semibold"
         >
           <span>{theme === 'dark' ? (lang === 'ru' ? 'Тёмная тема' : 'Tungi rejim') : (lang === 'ru' ? 'Светлая тема' : 'Kunduzgi rejim')}</span>
           {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
         </button>
       </div>
-    </div>
+    </aside>
   )
 
   return (
-    <div className={`mx-auto flex min-h-screen w-full max-w-[1440px] flex-col gap-4 px-3 py-3 sm:px-6 sm:py-5 lg:flex-row lg:gap-6 lg:px-8 lg:py-6 ${showPatientNav ? 'pb-[calc(88px+var(--safe-bottom))] lg:pb-6' : ''}`}>
-      {/* Mobile / Tablet Compact Top Bar (< lg) */}
-      <header className="glass-panel sticky top-[var(--safe-top)] z-30 flex items-center justify-between gap-2 rounded-[18px] px-3 py-2.5 lg:hidden">
-        <div className="flex items-center gap-2.5">
+    <MotionConfig reducedMotion="user">
+    <div className={`relative flex min-h-[100dvh] w-full flex-col lg:flex-row ${showPatientNav && currentUser?.role !== 'platform_admin' ? 'pb-[calc(82px+var(--safe-bottom))] lg:pb-0' : ''}`}>
+      {/* Rich Animated Optical Backdrop (softened during active optotype/color screening) */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 -z-10 overflow-hidden transition-opacity duration-500 ${
+          ['test_od', 'test_os', 'test_color'].includes(screen) ? 'opacity-15' : 'opacity-100'
+        }`}
+      >
+        <div className="ambient-dot-grid absolute inset-0" />
+        <div
+          className="ambient-orb-a absolute -top-36 -left-28 h-[560px] w-[560px] rounded-full blur-3xl"
+          style={{
+            background: 'radial-gradient(circle, rgba(20, 184, 166, 0.34) 0%, rgba(231, 245, 240, 0) 70%)',
+          }}
+        />
+        <div
+          className="ambient-orb-b absolute top-1/5 -right-32 h-[640px] w-[640px] rounded-full blur-3xl"
+          style={{
+            background: 'radial-gradient(circle, rgba(14, 165, 233, 0.24) 0%, rgba(231, 245, 240, 0) 70%)',
+          }}
+        />
+        <div
+          className="ambient-orb-a absolute -bottom-40 left-1/4 h-[520px] w-[520px] rounded-full blur-3xl"
+          style={{
+            background: 'radial-gradient(circle, rgba(245, 158, 11, 0.20) 0%, rgba(254, 245, 230, 0) 70%)',
+          }}
+        />
+        <svg
+          viewBox="0 0 540 540"
+          className="ambient-spin-slow absolute -top-28 -right-28 hidden h-[540px] w-[540px] text-[var(--primary)] opacity-[0.11] lg:block"
+        >
+          <circle cx="270" cy="270" r="248" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="8 14" />
+          <circle cx="270" cy="270" r="190" fill="none" stroke="currentColor" strokeWidth="1.2" strokeDasharray="3 9" />
+          <circle cx="270" cy="270" r="132" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+        <svg
+          viewBox="0 0 380 380"
+          className="ambient-spin-reverse absolute -bottom-24 left-52 hidden h-[380px] w-[380px] text-[var(--accent-sky)] opacity-[0.09] lg:block"
+        >
+          <circle cx="190" cy="190" r="170" fill="none" stroke="currentColor" strokeWidth="1.4" strokeDasharray="10 12" />
+          <circle cx="190" cy="190" r="118" fill="none" stroke="currentColor" strokeWidth="1" />
+        </svg>
+      </div>
+      {authReady && currentUser?.role === 'platform_admin' ? (
+        <AdminPortal
+          user={currentUser}
+          profileId={selectedProfileId}
+          lang={lang}
+          onLogout={() => {
+            logoutSession()
+            setCurrentUser(null)
+            setMeOverview(null)
+            setProfiles([])
+            setSelectedProfileId('')
+            setHistoryItems([])
+            setIsOffline(false)
+            setScreen('entry')
+            navigatePath('/')
+          }}
+        />
+      ) : !initData.trim() && (pathname === '/' || pathname === '/index.html' || pathname.startsWith('/qanday-ishlaydi')) ? (
+        <HowItWorksView
+          isRu={lang === 'ru'}
+          isAuthenticated={Boolean(currentUser)}
+          showHeader={true}
+          onHome={() => {
+            navigatePath('/')
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
+          onLogin={() => navigatePath('/kirish')}
+          onRegister={() => navigatePath(currentUser ? '/skrining' : '/royxatdan-otish')}
+          onDemo={enterDemo}
+        />
+      ) : authReady && !initData.trim() && !currentUser && !isDemo ? (
+        <LandingAndAuthView
+          key={pathname.startsWith('/royxatdan-otish') ? 'register' : 'login'}
+          lang={lang}
+          theme={theme}
+          initialScreen={pathname.startsWith('/royxatdan-otish') ? 'register' : 'login'}
+          onBackToLanding={() => navigatePath('/')}
+          onChangeLang={setLang}
+          onToggleTheme={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+          onAuthenticated={async ({ user, default_profile_id }) => {
+            setIsOffline(false)
+            setCurrentUser(user)
+            setSelectedProfileId(default_profile_id)
+            setLang((user.lang as LangCode) || lang)
+            setLargeFont(user.large_font)
+            await refreshUserOverview(default_profile_id)
+            setScreen('entry')
+            if (user.role === 'platform_admin') navigatePath('/admin')
+          }}
+        />
+      ) : (
+      <>
+      {/* Mobile Minimal Header (< lg) matching Handoff Images 1 & 2 */}
+      {isImmersiveFlow ? (
+        <header className="flex items-center justify-between px-4 pt-3 pb-1 lg:hidden">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label={lang === 'ru' ? 'Назад' : 'Orqaga'}
+              onClick={() => navigateTo('tests')}
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text)] hover:bg-[var(--mint-soft)]"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('entry')}
+              className="flex items-center gap-2 text-left"
+            >
+              <BrandMark className="h-8 w-8 shrink-0" />
+              <span className="font-display text-base font-extrabold tracking-tight text-[var(--primary)]">
+                {t.appTitle}
+              </span>
+            </button>
+          </div>
           <button
             type="button"
-            aria-label="Open menu"
-            onClick={() => setMobileMenuOpen(true)}
-            className="glass-sub flex h-10 w-10 items-center justify-center rounded-xl"
+            aria-label={lang === 'ru' ? 'Профиль' : 'Profil'}
+            onClick={() => navigateTo('profile')}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--mint-soft)]"
           >
-            <Menu className="h-5 w-5" />
+            <UserIcon className="h-5 w-5" />
           </button>
+        </header>
+      ) : screen === 'entry' ? (
+        <header className="flex items-center justify-between px-4 pt-3 pb-1 lg:hidden">
           <button
             type="button"
             onClick={() => navigateTo('entry')}
-            className="flex items-center gap-2 text-left"
+            className="flex items-center gap-2.5 text-left"
           >
-            <div className="glass-cta flex h-9 w-9 items-center justify-center rounded-xl">
-              <Eye className="h-4 w-4" />
-            </div>
-            <span className="font-[Manrope] text-base font-extrabold tracking-tight">{t.appTitle}</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => navigateTo('profile')}
-            className="glass-sub flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold"
-          >
-            <UserCheck className="h-4 w-4 text-[var(--primary)]" />
-            <span className="hidden max-w-[90px] truncate sm:inline">
-              {activeDisplayName || (lang === 'ru' ? 'Профиль' : 'Profil')}
+            <BrandMark className="h-8 w-8 shrink-0" />
+            <span className="font-display text-lg font-extrabold tracking-tight text-[var(--primary)]">
+              {t.appTitle}
             </span>
           </button>
+
           <button
             type="button"
-            aria-label={t.darkModeLabel}
-            onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-            className="glass-sub flex h-9 w-9 items-center justify-center rounded-xl"
+            aria-label={lang === 'ru' ? 'Результаты и уведомления' : 'Bildirishnomalar va natijalar'}
+            onClick={() => navigateTo('history')}
+            className="relative flex h-9 w-9 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--mint-soft)]"
           >
-            {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+            <Bell className="h-5 w-5" />
+            {historyItems.length > 0 && (
+              <span className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-red-500" />
+            )}
           </button>
-        </div>
-      </header>
+        </header>
+      ) : null}
 
-      {/* Mobile Slide-Over Side Drawer (< lg) */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/45 backdrop-blur-xs"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <aside className="glass-panel relative z-10 h-full w-72 overflow-y-auto p-4 shadow-2xl">
-            {renderSidebarInner(true)}
-          </aside>
+      {/* Desktop Persistent Full-Height Left Sidebar (lg+) */}
+      {renderDesktopSidebar()}
+
+      {/* Main Content Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Consistent Desktop Top Header Bar across ALL screens */}
+        <header className="hidden h-[68px] shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)]/80 px-10 backdrop-blur-md lg:sticky lg:top-0 lg:z-20 lg:flex">
+          <div className="flex items-center gap-3">
+            {isImmersiveFlow ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('tests')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-xs font-bold text-[var(--text)] hover:bg-[var(--mint-soft)]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                {lang === 'ru' ? 'К тестам' : 'Testlarga qaytish'}
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/75 px-3.5 py-1.5 text-xs font-semibold text-[var(--muted)]">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>
+                  {screen === 'entry'
+                    ? lang === 'ru' ? 'Главная · Скрининг зрения' : 'Bosh sahifa · Shaxsiy ko‘rish nazorati'
+                    : screen === 'tests'
+                      ? lang === 'ru' ? 'Тесты · Голосовой и цветовой' : 'Testlar · Ovozli va rang skriningi'
+                      : screen === 'history'
+                        ? lang === 'ru' ? 'Результаты · История и PDF' : 'Natijalar · Tarix va PDF'
+                        : screen === 'ai_chat' || screen === 'care_chat'
+                          ? lang === 'ru' ? 'Чат · ИИ-помощник и проверяющий' : 'Chat · AI va Tekshiruvchi aloqasi'
+                          : screen === 'exercises'
+                            ? lang === 'ru' ? 'Отдых для глаз · 20-20-20' : 'Ko‘zga dam · 20-20-20'
+                            : screen === 'settings'
+                              ? lang === 'ru' ? 'Настройки приложения' : 'Ilova sozlamalari'
+                              : lang === 'ru' ? 'Личный профиль' : 'Shaxsiy profil'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label={lang === 'ru' ? 'Результаты' : 'Natijalar'}
+              onClick={() => navigateTo('history')}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--mint-soft)]"
+            >
+              <Bell className="h-4.5 w-4.5" />
+              {historyItems.length > 0 && (
+                <span className="absolute top-1.5 right-2 h-2 w-2 rounded-full bg-amber-500" />
+              )}
+            </button>
+            <span className="h-5 w-px bg-[var(--border)]" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => navigateTo('profile')}
+              className="inline-flex items-center gap-2 rounded-full py-1 pr-2.5 pl-1 text-xs font-bold hover:bg-[var(--mint-soft)]/60"
+            >
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--mint-soft)] text-[var(--primary)]">
+                <UserIcon className="h-4 w-4" />
+              </span>
+              <span>{activeDisplayName || (lang === 'ru' ? 'Профиль' : 'Profil')}</span>
+              <ChevronDown className="h-3.5 w-3.5 text-[var(--muted)]" />
+            </button>
+          </div>
+        </header>
+
+        {/* Unified Workspace Container (generous, balanced sizing across mobile to desktop) */}
+        <div className="flex w-full max-w-[1480px] flex-1 flex-col px-4 py-4 sm:px-7 sm:py-6 lg:px-10 lg:py-8">
+
+      {isDemo && (
+        <div role="note" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--primary)]/20 bg-[var(--mint-soft)] px-4 py-3 text-sm text-[var(--text)]">
+          <span><strong>{lang === 'ru' ? 'Демо режим' : 'Demo rejimi'}</strong> · {lang === 'ru' ? 'Пример данных. Результаты не сохраняются.' : 'Namunaviy ma’lumotlar. Natijalar saqlanmaydi.'}</span>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleJudgeDemo} className="rounded-xl bg-[var(--primary)] px-3 py-1.5 font-semibold text-white hover:opacity-90">
+              {lang === 'ru' ? 'Пример результата' : 'Namunaviy natija'}
+            </button>
+            <button type="button" onClick={exitDemo} className="rounded-xl border border-[var(--primary)]/25 bg-[var(--surface)] px-3 py-1.5 font-semibold text-[var(--primary)] hover:bg-white">
+              {lang === 'ru' ? 'Выйти из демо' : 'Demodan chiqish'}
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Desktop Persistent Left Side Menu (lg+) */}
-      <aside className="glass-panel hidden w-64 shrink-0 overflow-y-auto rounded-[28px] p-4 lg:sticky lg:top-6 lg:block lg:h-[calc(100vh-3rem)]">
-        {renderSidebarInner(false)}
-      </aside>
-
-      {/* Main Content Workspace */}
-      <div className="flex min-w-0 flex-1 flex-col">
-
       {/* Progress bar during screening */}
-      {progress !== undefined && (
+      {progress !== undefined && !isImmersiveFlow && (
         <div className="glass-sub mb-4 h-2 w-full overflow-hidden rounded-full p-0.5">
           <div
             className="glass-cta h-full rounded-full transition-[width] duration-300 ease-out"
@@ -710,16 +1013,17 @@ export function App() {
       <AnimatePresence mode="wait">
         <motion.main
           key={screen}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.16, ease: 'easeOut' }}
+          initial={{ opacity: 0, y: 8, scale: 0.995 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: -6, scale: 0.995 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           className="flex-1"
         >
           {screen === 'entry' && (
             <HomeDashboardView
               lang={lang}
               authReady={authReady}
+              isDemo={isDemo}
               profile={profiles.find((p) => p.id === selectedProfileId) ?? null}
               activeDisplayName={activeDisplayName}
               historyItems={historyItems}
@@ -738,6 +1042,7 @@ export function App() {
               lang={lang}
               authReady={authReady}
               isOffline={isOffline}
+              isDemo={isDemo}
               busy={busy}
               onStartLetters={() => startPatientTest('letters')}
               onStartColor={() => startPatientTest('color')}
@@ -748,11 +1053,25 @@ export function App() {
             />
           )}
 
+          {screen === 'test_prep' && (
+            <TestPrepView
+              lang={lang}
+              sessionKind={sessionKind}
+              deviceKind={deviceKind}
+              initialName={activeDisplayName}
+              initialGlasses={profiles.find((profile) => profile.id === selectedProfileId)?.uses_glasses ?? false}
+              busy={busy}
+              onStart={handlePrepStart}
+              onBack={() => navigateTo('tests')}
+            />
+          )}
+
           {/* SCREEN 2: ISM-FAMILIYA + 5 KO'Z SAVOLI + JONLI MIKROFON SINOVI */}
           {screen === 'intake_survey' && (
             <IntakeSurveyView
               lang={lang}
               sessionKind={sessionKind}
+              deviceKind={deviceKind}
               initialName={activeDisplayName}
               onSubmit={handleIntakeSubmit}
               onBack={() => setScreen('entry')}
@@ -796,8 +1115,8 @@ export function App() {
                   {deviceKind === 'desktop'
                     ? t.coverLeftBody
                     : lang === 'ru'
-                      ? 'Держите телефон на расстоянии вытянутой руки на уровне глаз. Мягко прикройте левый глаз ладонью.'
-                      : "Telefonni qo'lingiz to'liq cho'zilgan masofada ko'z darajasida tuting va chap ko'zingizni kaftingiz bilan muloyim yoping."}
+                      ? 'Полностью вытяните руку: держите телефон на уровне глаз примерно в 60 см. Мягко прикройте левый глаз ладонью и сохраняйте расстояние во время теста.'
+                      : "Qo‘lingizni to‘liq cho‘zib, telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting. Chap ko‘zingizni kaftingiz bilan muloyim yoping va test davomida masofani saqlang."}
                 </p>
               </div>
               <button
@@ -834,7 +1153,13 @@ export function App() {
                   <Eye className="h-8 w-8" />
                 </div>
                 <h2 className="text-2xl font-bold">{t.coverRightTitle}</h2>
-                <p className="mt-2.5 text-sm text-[var(--muted)]">{t.coverRightBody}</p>
+                <p className="mt-2.5 text-sm text-[var(--muted)]">
+                  {deviceKind === 'mobile'
+                    ? lang === 'ru'
+                      ? 'Теперь прикройте правый глаз. Держите телефон на уровне глаз примерно в 60 см, полностью вытянув руку.'
+                      : 'Endi o‘ng ko‘zingizni yoping. Qo‘lingizni to‘liq cho‘zib, telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting.'
+                    : t.coverRightBody}
+                </p>
               </div>
               <button
                 type="button"
@@ -918,7 +1243,8 @@ export function App() {
               lang={lang}
               evaluation={evaluation}
               isOfflineFallback={isOffline || evaluation.session_id === 'local-offline'}
-              onRetake={() => setScreen('intake_survey')}
+              isDemo={isDemo}
+              onRetake={() => setScreen('test_prep')}
               onOpenExercises={() => setScreen('exercises')}
               onHome={() => setScreen('entry')}
             />
@@ -932,6 +1258,7 @@ export function App() {
               overview={meOverview}
               isOffline={isOffline}
               onAuthSynced={async ({ user, default_profile_id }) => {
+                setIsOffline(false)
                 setCurrentUser(user)
                 setSelectedProfileId(default_profile_id)
                 setLang((user.lang as LangCode) || lang)
@@ -941,6 +1268,21 @@ export function App() {
               onRefreshOverview={() => refreshUserOverview(selectedProfileId)}
               onOpenHistory={openHistory}
               onOpenExercises={() => setScreen('exercises')}
+              onOpenSettings={() => navigateTo('settings')}
+              onLogout={() => {
+                if (isDemo) {
+                  exitDemo()
+                  return
+                }
+                logoutSession()
+                setCurrentUser(null)
+                setMeOverview(null)
+                setProfiles([])
+                setSelectedProfileId('')
+                setHistoryItems([])
+                setIsOffline(true)
+                setScreen('entry')
+              }}
               onBack={() => setScreen('entry')}
             />
           )}
@@ -1013,6 +1355,7 @@ export function App() {
               lang={lang}
               items={historyItems}
               profileName={activeDisplayName}
+              isDemo={isDemo}
               onOpenChat={() => navigateTo('ai_chat')}
               onStartTest={() => startPatientTest('letters')}
             />
@@ -1023,6 +1366,32 @@ export function App() {
               <div className="glass-panel rounded-[26px] p-5">
                 <h2 className="mb-4 text-xl font-bold">{t.settingsTitle}</h2>
                 <div className="flex flex-col gap-3">
+                  <div className="glass-sub flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-sm font-semibold">
+                    <span>{lang === 'ru' ? 'Язык интерфейса' : 'Ilova tili'}</span>
+                    <div className="flex rounded-xl bg-[var(--surface)] p-0.5 text-xs font-bold">
+                      {(
+                        [
+                          ['uz-latn', 'UZ'],
+                          ['uz-cyrl', 'ЎЗ'],
+                          ['ru', 'RU'],
+                        ] as const
+                      ).map(([code, label]) => (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => handleLangChange(code)}
+                          className={`min-h-[32px] rounded-lg px-3 transition-colors ${
+                            lang === code
+                              ? 'bg-[var(--primary)] text-white'
+                              : 'text-[var(--muted)] hover:text-[var(--text)]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleLargeFontToggle}
@@ -1091,6 +1460,7 @@ export function App() {
           )}
         </motion.main>
       </AnimatePresence>
+        </div>
       </div>
       {showPatientNav && (
         <nav
@@ -1108,17 +1478,27 @@ export function App() {
                   type="button"
                   aria-current={active ? 'page' : undefined}
                   onClick={() => navigateTo(item.id)}
-                  className={`flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-center transition-colors ${active ? 'text-[var(--primary)]' : 'text-[var(--muted)]'}`}
+                  className={`relative flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-center transition-colors ${active ? 'text-[var(--primary)]' : 'text-[var(--muted)]'}`}
                 >
-                  <Icon aria-hidden="true" className={`h-5 w-5 shrink-0 ${active ? 'stroke-[2.6]' : ''}`} />
-                  <span className="w-full truncate text-[10px] font-bold leading-tight min-[375px]:text-[11px]">{item.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="mobile-nav-pill"
+                      transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                      className="absolute inset-x-1.5 inset-y-1 rounded-xl bg-[var(--mint-soft)]/80"
+                    />
+                  )}
+                  <Icon aria-hidden="true" className={`relative z-10 h-5 w-5 shrink-0 ${active ? 'stroke-[2.5]' : ''}`} />
+                  <span className="relative z-10 w-full truncate text-[10px] font-bold leading-tight min-[375px]:text-[11px]">{item.label}</span>
                 </button>
               )
             })}
           </div>
         </nav>
       )}
+      </>
+      )}
     </div>
+    </MotionConfig>
   )
 }
 

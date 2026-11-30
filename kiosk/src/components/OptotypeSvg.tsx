@@ -1,0 +1,35 @@
+import type { OptotypeLetter } from '../types'
+
+interface OptotypeSvgProps {
+  letter: OptotypeLetter
+  sizePx: number
+}
+
+const LETTER_PATHS: Record<OptotypeLetter, string> = {
+  A: 'M0 5 V1 L1 0 H4 L5 1 V5 H4 V3 H1 V5 Z M1 2 H4 V1 H1 Z',
+  O: 'M1 0 H4 L5 1 V4 L4 5 H1 L0 4 V1 Z M1 1 V4 H4 V1 Z',
+  U: 'M0 0 H1 V4 H4 V0 H5 V4 L4 5 H1 L0 4 Z',
+  K: 'M0 0 H1 V2 L4 0 H5 V0.8 L2.2 2.5 L5 4.2 V5 H4 L1 3 V5 H0 Z',
+  L: 'M0 0 H1 V4 H5 V5 H0 Z',
+  T: 'M0 0 H5 V1 H3 V5 H2 V1 H0 Z',
+  Z: 'M0 0 H5 V1 L1.4 4 H5 V5 H0 V4 L3.6 1 H0 Z',
+  R: 'M0 0 H4 L5 1 V2 L4 3 H2.6 L5 5 H3.6 L1.4 3 H1 V5 H0 Z M1 1 V2 H4 V1 Z',
+  N: 'M0 0 H1 L4 3.4 V0 H5 V5 H4 L1 1.6 V5 H0 Z',
+  D: 'M0 0 H3.8 L5 1.2 V3.8 L3.8 5 H0 Z M1 1 V4 H3.6 L4 3.5 V1.5 L3.6 1 Z',
+}
+
+export function OptotypeSvg({ letter, sizePx }: OptotypeSvgProps) {
+  const clamped = Math.max(5, sizePx)
+  return (
+    <svg
+      width={clamped}
+      height={clamped}
+      viewBox="0 0 5 5"
+      role="img"
+      aria-label={`Letter ${letter}`}
+      style={{ shapeRendering: 'geometricPrecision' }}
+    >
+      <path d={LETTER_PATHS[letter]} fill="#000000" fillRule="evenodd" />
+    </svg>
+  )
+}

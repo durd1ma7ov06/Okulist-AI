@@ -47,17 +47,22 @@ VOCAB_SYNONYMS: dict[str, dict[str, list[str]]] = {
         "unknown": ["bilmayman", "ko'rmayman", "korolmayman", "ne vizhu"],
     },
     "letters": {
-        "A": ["a", "aa", "ah", "ey", "а", "аа", "ах"],
-        "O": ["o", "oo", "oh", "ou", "о", "оо", "0"],
-        "U": ["u", "uu", "ooh", "у", "ю"],
-        "K": ["k", "ka", "kay", "car", "ok", "okay", "ка", "кей", "к", "окей"],
-        "L": ["l", "el", "ell", "al", "эл", "эль", "л"],
-        "T": ["t", "te", "tea", "tay", "ti", "tee", "т", "тэ", "те", "ти", "ты"],
-        "Z": ["z", "zet", "zed", "ze", "zi", "з", "зет", "зэт", "зе"],
-        "R": ["r", "er", "air", "are", "ar", "err", "р", "эр", "ар", "ир"],
-        "N": ["n", "en", "end", "enn", "н", "эн", "ен"],
-        "D": ["d", "de", "dee", "day", "di", "д", "дэ", "де", "ди"],
-        "unknown": ["bilmayman", "ko'rmayman", "korolmayman", "ne vizhu", "keyingi", "skip"],
+        "A": ["a", "aa", "aaa", "ah", "ey", "ay", "а", "аа", "ах", "альфа", "alfa", "anor", "olma"],
+        "O": ["o", "oo", "ooo", "oh", "ou", "aw", "о", "оо", "оу", "0", "ноль", "nol", "oltin"],
+        "U": ["u", "uu", "uuu", "ooh", "you", "yu", "у", "уу", "ю", "ульяна", "uy"],
+        "K": ["k", "kk", "ka", "kaa", "kah", "kay", "ke", "key", "car", "ok", "okay", "ка", "ке", "кей", "к", "окей", "kitob", "kilo"],
+        "L": ["l", "ll", "el", "ell", "elle", "al", "la", "le", "эл", "эль", "ел", "ель", "л", "ла", "ле", "lola", "lima"],
+        "T": ["t", "tt", "te", "tea", "tay", "ti", "tee", "ta", "т", "тэ", "те", "ти", "ты", "та", "tosh", "tango"],
+        "Z": ["z", "zz", "zet", "zed", "ze", "zee", "zi", "za", "з", "зет", "зэт", "зе", "зэ", "зи", "за", "zaytun", "zulu"],
+        "R": ["r", "rr", "er", "air", "are", "ar", "err", "ra", "re", "р", "эр", "ар", "ир", "ер", "ра", "ре", "roman", "randa"],
+        "N": ["n", "nn", "en", "end", "enn", "ne", "na", "н", "эн", "ен", "на", "не", "non", "nur"],
+        "D": ["d", "dd", "de", "dee", "day", "di", "da", "д", "дэ", "де", "ди", "да", "delta", "daraxt", "dunyo"],
+        "unknown": [
+            "bilmayman", "bilmadim", "ko'rmadim", "kormadim", "ko'rmayman", "korolmayman",
+            "ko'rinmayapti", "korinmayapti", "kor emayapti", "ko'r emayapti", "emayapti",
+            "ko'rinmaydi", "korinmaydi", "xira",
+            "ne vizhu", "ne znayu", "keyingi", "keyingisi", "skip",
+        ],
     },
 }
 
@@ -122,7 +127,7 @@ def match_vocab(transcript: str, vocab_name: str) -> VocabMatch:
         if phrase in norm:
             return VocabMatch(label=None, score=0.0, matched_token=None)
 
-    tokens = [t for t in norm.split() if t not in {"harf", "harfi", "bukva", "bu", "eto"}]
+    tokens = [t for t in norm.split() if t not in {"harf", "harfi", "bukva", "bu", "eto", "mmm", "emm", "nu", "mana"}]
     if not tokens:
         return VocabMatch(label=None, score=0.0, matched_token=None)
 
@@ -153,14 +158,14 @@ def match_vocab(transcript: str, vocab_name: str) -> VocabMatch:
                 if pk_cand == phonetic_key(normalize_text(syn)):
                     return VocabMatch(label=label, score=0.88, matched_token=cand)
 
-    # 3. Levenshtein <= 1 for words of length >= 2 (avoid false collisions on 1-char tokens)
+    # 3. Levenshtein <= 1 ONLY for words >= 4 chars (eliminates short te/de/ka/ta cross-letter collisions)
     for cand in candidates:
-        if len(cand) < 2:
+        if len(cand) < 4:
             continue
         for label, syns in vocab.items():
             for syn in syns:
                 norm_syn = normalize_text(syn)
-                if len(norm_syn) >= 2 and levenshtein(cand, norm_syn) <= 1:
+                if len(norm_syn) >= 4 and levenshtein(cand, norm_syn) <= 1:
                     return VocabMatch(label=label, score=0.78, matched_token=cand)
 
     return VocabMatch(label=None, score=0.0, matched_token=None)

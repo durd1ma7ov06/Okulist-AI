@@ -38,6 +38,9 @@ class User(Base):
     telegram_username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True, index=True)
     phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(160), unique=True, nullable=True, index=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     web_client_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True)
     link_code: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     link_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -60,6 +63,7 @@ class Profile(Base):
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     uses_glasses: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    is_minor: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
@@ -71,6 +75,10 @@ class Session(Base):
         String(36), ForeignKey("profiles.id", ondelete="CASCADE"), nullable=False, index=True
     )
     org_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    kiosk_device_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    session_kind: Mapped[str] = mapped_column(String(24), nullable=False, default="combined")
+    calibration_method: Mapped[str] = mapped_column(String(24), nullable=False, default="estimated")
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="in_progress")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     distance_mm: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -157,6 +165,50 @@ class EyeExerciseLog(Base):
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class KioskDevice(Base):
+    __tablename__ = "kiosk_devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    device_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    api_key_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    admin_pin_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    clinic_name: Mapped[str] = mapped_column(String(160), nullable=False, default="Okulist AI Klinika")
+    org_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    default_lang: Mapped[str] = mapped_column(String(16), nullable=False, default="uz-latn")
+    px_per_mm: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False, default=5.20)
+    distance_mm: Mapped[int] = mapped_column(Integer, nullable=False, default=1500)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class KioskClaimToken(Base):
+    __tablename__ = "kiosk_claim_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    short_code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False, index=True)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("sessions.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    kiosk_device_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("kiosk_devices.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    patient_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    uses_glasses: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    claimed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    claimed_profile_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pin_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pdf_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 _settings = get_bot_settings()
 _db_url = normalize_database_url(_settings.database_url)
 _connect_args = {"check_same_thread": False, "timeout": 15} if _db_url.startswith("sqlite") else {}
@@ -195,6 +247,21 @@ async def init_bot_db() -> None:
             for col, sq_t, _ in cols:
                 if col not in existing:
                     await conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {sq_t}"))
+            sess_cols = {r[1] for r in (await conn.execute(text("PRAGMA table_info(sessions)"))).fetchall()}
+            if "kiosk_device_id" not in sess_cols:
+                await conn.execute(text("ALTER TABLE sessions ADD COLUMN kiosk_device_id VARCHAR(36)"))
+            if "status" not in sess_cols:
+                await conn.execute(text("ALTER TABLE sessions ADD COLUMN status VARCHAR(24) NOT NULL DEFAULT 'in_progress'"))
+            claim_cols = {r[1] for r in (await conn.execute(text("PRAGMA table_info(kiosk_claim_tokens)"))).fetchall()}
+            if "pin_attempts" not in claim_cols:
+                await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN pin_attempts INTEGER NOT NULL DEFAULT 0"))
+            if "pdf_sent_at" not in claim_cols:
+                await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN pdf_sent_at DATETIME"))
         else:
             for col, _, pg_t in cols:
                 await conn.execute(text(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {pg_t}"))
+            await conn.execute(
+                text("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS kiosk_device_id VARCHAR(36)")
+            )
+            await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN IF NOT EXISTS pin_attempts INTEGER NOT NULL DEFAULT 0"))
+            await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN IF NOT EXISTS pdf_sent_at TIMESTAMPTZ"))

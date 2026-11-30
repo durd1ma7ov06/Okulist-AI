@@ -3,6 +3,7 @@
 from collections import defaultdict, deque
 import hashlib
 import hmac
+import secrets
 import time
 from typing import Iterable
 
@@ -36,6 +37,43 @@ def hash_one_time_code(code: str, settings: Settings) -> str:
 def verify_one_time_code(raw_code: str, stored_hash: str, settings: Settings) -> bool:
     expected = hash_one_time_code(raw_code, settings)
     return hmac.compare_digest(expected, stored_hash)
+
+
+def hash_password(raw_password: str) -> str:
+    """Hash a user password using per-user salt and scrypt."""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        raw_password.encode("utf-8"),
+        salt=salt,
+        n=2**14,
+        r=8,
+        p=1,
+        dklen=32,
+    )
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def verify_password(raw_password: str, stored_hash: str | None) -> bool:
+    """Verify a password against stored scrypt hash in constant time."""
+    if not stored_hash or not stored_hash.startswith("scrypt$"):
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3:
+        return False
+    try:
+        salt = bytes.fromhex(parts[1])
+        expected = bytes.fromhex(parts[2])
+    except ValueError:
+        return False
+    computed = hashlib.scrypt(
+        raw_password.encode("utf-8"),
+        salt=salt,
+        n=2**14,
+        r=8,
+        p=1,
+        dklen=len(expected),
+    )
+    return hmac.compare_digest(computed, expected)
 
 
 def check_rate_limit(bucket_key: str, max_requests: int, window_seconds: int) -> None:

@@ -8,6 +8,11 @@ class BotSettings(BaseSettings):
     telegram_bot_token: str = ""
     webapp_url: str = "https://localhost:5174"
     database_url: str = "sqlite+aiosqlite:///../api/kozim_dev.db"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_name: str = "Okulist AI"
 
     model_config = SettingsConfigDict(
         env_file=(".env", "../.env"),

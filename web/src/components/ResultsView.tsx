@@ -1,6 +1,8 @@
+import { motion } from 'framer-motion'
 import {
   AlertCircle,
   CalendarClock,
+  CheckCircle2,
   FileDown,
   RotateCcw,
   Send,
@@ -19,6 +21,7 @@ interface ResultsViewProps {
   lang: LangCode
   evaluation: SessionEvaluation
   isOfflineFallback: boolean
+  isDemo?: boolean
   onRetake: () => void
   onOpenExercises?: () => void
   onHome: () => void
@@ -35,6 +38,7 @@ export function ResultsView({
   lang,
   evaluation,
   isOfflineFallback,
+  isDemo = false,
   onRetake,
   onOpenExercises,
   onHome,
@@ -98,38 +102,79 @@ export function ResultsView({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Mandatory non-diagnostic disclaimer (Spec 0.1) */}
-      <div className="glass-panel flex items-start gap-2.5 rounded-2xl border-[var(--warn)]/40 bg-[var(--warn)]/10 p-3.5 text-xs font-medium">
-        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warn)]" />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div>
-          <p className="font-semibold">{evaluation.disclaimer}</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">{t.resultsTitle}</h1>
+          <p className="text-xs font-medium text-[var(--muted)]">
+            {lang === 'ru' ? 'Дата теста: ' : 'Test sanasi: '}
+            {new Date().toLocaleDateString(lang === 'ru' ? 'ru-RU' : 'uz-UZ', {
+              day: '2-digit',
+              month: 'long',
+              year: 'numeric',
+            })}
+          </p>
+        </div>
+        <ResultRing
+          severity={evaluation.overall}
+          label={t.severityLabels[evaluation.overall]}
+        />
+      </div>
+
+      {/* Mandatory non-diagnostic disclaimer (Spec 0.1 & Handoff Image 2 Panel 5) */}
+      <div className="glass-panel flex items-start gap-2.5 rounded-2xl border-[var(--primary)]/20 bg-[var(--mint-soft)]/70 p-3.5 text-xs font-medium">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" />
+        <div>
+          <p className="font-semibold text-[var(--text)]">{evaluation.disclaimer}</p>
           {evaluation.doctor_review_required && (
-            <p className="mt-0.5 opacity-80">{t.doctorConfirmBadge}</p>
+            <p className="mt-0.5 text-[var(--muted)]">{t.doctorConfirmBadge}</p>
           )}
-          {isOfflineFallback && <p className="mt-0.5 opacity-80">{t.offlineNote}</p>}
+          {isDemo ? (
+            <p className="mt-0.5 text-[var(--muted)]">{lang === 'ru' ? 'Это пример результата. Он не является медицинским заключением и не сохраняется.' : 'Bu namunaviy natija. Tibbiy xulosa emas va serverga saqlanmaydi.'}</p>
+          ) : isOfflineFallback && <p className="mt-0.5 text-[var(--muted)]">{t.offlineNote}</p>}
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_1fr] lg:items-start">
-        {/* Left Column: Ring, Metrics, Advice Cards */}
+        {/* Left Column: Completed Modules, Metrics, Advice Cards */}
         <div className="flex flex-col gap-4">
-          <div className="glass-panel rounded-[28px] p-6 text-center">
-            <h2 className="text-xl font-bold">{t.resultsTitle}</h2>
-            <ResultRing
-              severity={evaluation.overall}
-              label={t.severityLabels[evaluation.overall]}
-            />
-            <p className="mx-auto mt-2 max-w-md text-sm text-[var(--muted)]">
+          <div className="glass-panel rounded-[24px] p-5">
+            {(od || os || evaluation.cards.some((c) => c.id.includes('color'))) && (
+              <div className="mb-3.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(od || os) && (
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)]/60 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--mint-soft)] text-sm font-extrabold text-[var(--primary)]">A</span>
+                      <div>
+                        <p className="text-xs font-extrabold">{lang === 'ru' ? 'Тест букв' : 'Harf testi'}</p>
+                        <p className="text-[11px] text-[var(--muted)]">{lang === 'ru' ? 'Выполнен' : 'Bajarildi'}</p>
+                      </div>
+                    </div>
+                    <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--bg)]/60 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--amber-soft)] text-xs font-extrabold text-[var(--warn)]">12</span>
+                    <div>
+                      <p className="text-xs font-extrabold">{lang === 'ru' ? 'Скрининг' : 'Tekshiruv'}</p>
+                      <p className="text-[11px] text-[var(--muted)]">{lang === 'ru' ? 'Завершено' : 'Yakunlandi'}</p>
+                    </div>
+                  </div>
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" />
+                </div>
+              </div>
+            )}
+            <p className="text-sm font-semibold leading-relaxed text-[var(--text)]">
               {evaluation.summary_text}
             </p>
 
             {!isOfflineFallback && evaluation.session_id !== 'local-offline' && (
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+              <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                 <button
                   type="button"
                   disabled={downloading}
                   onClick={handleDownloadPdf}
-                  className="glass-sub inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-4 text-xs font-bold text-[var(--primary)] transition-colors duration-150 disabled:opacity-60"
+                  className="glass-cta inline-flex min-h-[50px] flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold transition-transform active:scale-[0.98] disabled:opacity-60"
                 >
                   <FileDown className="h-4 w-4" />
                   {downloading
@@ -144,17 +189,17 @@ export function ResultsView({
                   type="button"
                   disabled={sendingTg || sentTgOk}
                   onClick={handleSendTg}
-                  className="glass-sub inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl px-4 text-xs font-bold text-[var(--accent-sky)] transition-colors duration-150 disabled:opacity-60"
+                  className="glass-sub inline-flex min-h-[50px] items-center justify-center gap-2 rounded-2xl px-4 text-xs font-bold text-[var(--accent-sky)] transition-colors duration-150 disabled:opacity-60"
                 >
                   <Send className="h-4 w-4" />
                   {sentTgOk
                     ? lang === 'ru'
-                      ? 'Отправлено в бот ✓'
+                      ? 'Отправлено ✓'
                       : 'Botga yuborildi ✓'
                     : sendingTg
                       ? '...'
                       : lang === 'ru'
-                        ? 'Отправить в бот'
+                        ? 'В Telegram'
                         : 'Botga yuborish'}
                 </button>
               </div>
@@ -184,10 +229,12 @@ export function ResultsView({
                         {metric.decimal.toFixed(2)}
                       </p>
                       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-                        <div
+                        <motion.div
                           className="h-full rounded-full"
+                          initial={{ width: 0 }}
+                          animate={{ width: `${Math.min(100, Math.round(metric.decimal * 100))}%` }}
+                          transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
                           style={{
-                            width: `${Math.min(100, Math.round(metric.decimal * 100))}%`,
                             backgroundColor: BADGE_COLOR[metric.severity],
                           }}
                         />

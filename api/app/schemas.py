@@ -42,8 +42,42 @@ class OtpVerifyRequest(BaseModel):
     code: str = Field(min_length=4, max_length=12)
     full_name: str | None = Field(default=None, min_length=2, max_length=64)
     birth_year: int | None = Field(default=None, ge=1910, le=2028)
+    password: str | None = Field(default=None, min_length=6, max_length=128)
     lang: LangCode = "uz-latn"
     consent_accepted: bool = True
+
+
+class EmailOtpRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=160)
+    lang: LangCode = "uz-latn"
+
+
+class EmailOtpVerifyRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=160)
+    code: str = Field(min_length=4, max_length=12)
+    full_name: str | None = Field(default=None, min_length=2, max_length=64)
+    birth_year: int | None = Field(default=None, ge=1910, le=2028)
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    lang: LangCode = "uz-latn"
+    consent_accepted: bool = True
+
+
+class PasswordLoginRequest(BaseModel):
+    identifier: str = Field(min_length=3, max_length=160)
+    password: str = Field(min_length=1, max_length=128)
+    lang: LangCode = "uz-latn"
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str | None = Field(default=None, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class PasswordResetRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=160)
+    code: str = Field(min_length=4, max_length=12)
+    new_password: str = Field(min_length=6, max_length=128)
+    lang: LangCode = "uz-latn"
 
 
 class LinkCodeLoginRequest(BaseModel):
@@ -58,6 +92,9 @@ class UserOut(BaseModel):
     telegram_username: str | None = None
     phone: str | None = None
     phone_verified: bool = False
+    email: str | None = None
+    email_verified: bool = False
+    has_password: bool = False
     telegram_linked: bool = False
     role: str = "patient"
     partner_id: str | None = None
@@ -95,6 +132,7 @@ class ProfileCreateRequest(BaseModel):
     display_name: str | None = Field(default=None, max_length=64)
     birth_year: int | None = Field(default=None, ge=1910, le=2028)
     uses_glasses: bool | None = None
+    gender: Literal["female", "male", "undisclosed"] | None = None
     region_id: str | None = None
     district_id: str | None = None
     mahalla_id: str | None = None
@@ -107,6 +145,7 @@ class ProfileOut(BaseModel):
     display_name: str | None
     birth_year: int | None
     uses_glasses: bool | None
+    gender: Literal["female", "male", "undisclosed"] | None = None
     region_id: str | None = None
     district_id: str | None = None
     mahalla_id: str | None = None

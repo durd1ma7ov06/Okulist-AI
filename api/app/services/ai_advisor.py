@@ -23,6 +23,12 @@ INJECTION_PATTERNS = re.compile(
     re.IGNORECASE,
 )
 
+GREETING_PATTERNS = re.compile(
+    r"^\s*(salom|assalomu?\s*alaykum|qalesan|qandaysan|nima\s*qilasan|sen\s*kimsan|kim\s*san|"
+    r"привет|здравствуй(?:те)?|кто\s*ты|что\s*умеешь|yordam|help)\W*$",
+    re.IGNORECASE,
+)
+
 UNSAFE_OUTPUT_PATTERNS = re.compile(
     r"(dori\s+iching|tomchi\s+tomizing|tasdiqlangan\s+tashxis:|hammasi\s+100%\s+sog'lom|"
     r"капайте|примите\s+препарат|точный\s+диагноз:|вы\s+полностью\s+здоровы)",
@@ -56,43 +62,65 @@ def _build_local_summary(
     if lang == "ru":
         parts = [f"{name_prefix}предварительный анализ скрининга готов."]
         if od and os:
+            diff = abs(float(od.get("decimal", 0) or 0) - float(os.get("decimal", 0) or 0))
             parts.append(
-                f"Острота зрения: правый глаз {od['decimal']} ({od['snellen']}), левый глаз {os['decimal']} ({os['snellen']})."
+                f"Острота зрения: правый глаз (OD) {od['decimal']} ({od['snellen']}), левый глаз (OS) {os['decimal']} ({os['snellen']})."
             )
+            if diff >= 0.25:
+                parts.append("Заметна разница между глазами — желательно проверить рефракцию для каждого глаза отдельно.")
         if color_err is not None:
             parts.append(
-                "Цветовосприятие в пределах экранного теста."
+                "Цветовосприятие по таблицам в норме."
                 if color_err < 2
-                else f"На цветных пластинах отмечено {color_err} ошибок — рекомендуется очная проверка у офтальмолога."
+                else f"На цветных пластинах отмечено {color_err} ошибок — возможно снижение цветовосприятия (требуется проверка у специалиста)."
             )
-        if screen_hrs >= 6 or dry or blurry:
-            parts.append(
-                "Учитывая зрительную нагрузку и отмеченные симптомы, соблюдайте правило 20-20-20 и пройдите очный осмотр у оптометриста."
-            )
-        if overall in ("red", "emergency"):
-            parts.append("Поскольку выявлены заметные отклонения, не откладывайте визит к специалисту.")
+        parts.append(
+            "Советы: соблюдайте правило 20-20-20 при работе с экраном, обеспечьте ровное освещение и не читайте в темноте."
+        )
+        if overall in ("yellow", "red", "emergency"):
+            parts.append("Рекомендуется плановый очный осмотр у офтальмолога или оптометриста.")
+        parts.append("Важно: я не врач — это предварительный скрининговый анализ, окончательный диагноз ставит только офтальмолог.")
         return " ".join(parts)
 
-    parts = [f"{name_prefix}dastlabki ko'rish skriningi tahlilingiz tayyor."]
+    parts = [f"{name_prefix}harf va rang natijalaringiz bo'yicha AI tahlili:"]
     if od and os:
+        diff = abs(float(od.get("decimal", 0) or 0) - float(os.get("decimal", 0) or 0))
         parts.append(
-            f"Ko'rish o'tkirligi: o'ng ko'z {od['decimal']} ({od['snellen']}), chap ko'z {os['decimal']} ({os['snellen']})."
+            f"Ko'rish o'tkirligi — o'ng ko'z (OD): {od['decimal']} ({od['snellen']}), chap ko'z (OS): {os['decimal']} ({os['snellen']})."
         )
+        if float(od.get("decimal", 1) or 1) >= 0.8 and float(os.get("decimal", 1) or 1) >= 0.8 and diff < 0.2:
+            parts.append("Harflarni tanish ko'rsatkichi me'yorga yaqin.")
+        elif diff >= 0.25:
+            parts.append("Ikki ko'z o'rtasida sezilarli farq bor — har bir ko'z uchun alohida refraksiya tekshiruvi tavsiya etiladi.")
+        else:
+            parts.append("Kichik harflarda biroz pasayish kuzatildi — ko'rish o'tkirligini aniq o'lchatish foydali.")
     if color_err is not None:
         parts.append(
-            "Ranglarni ajratish testida muammo ko'rinmadi."
+            "Ranglarni ajratish testida muammo aniqlanmadi."
             if color_err < 2
-            else f"Rangli plastinalarda {color_err} ta xatolik qayd etildi — rasmiy tekshiruv uchun oftalmologga ko'rinish tavsiya etiladi."
+            else f"Rang testida {color_err} ta xatolik qayd etildi — rang sezgirligini maxsus jadvalda tekshirtirish tavsiya etiladi."
         )
-    if blurry or dry or screen_hrs >= 6:
-        parts.append(
-            "Anketada ko'rsatilgan ko'z charchashi yoki xiralashish belgilari sababli 20-20-20 tanaffusiga amal qiling va optometrist ko'rigidan o'ting."
-        )
-    if overall in ("red", "emergency"):
-        parts.append("Ko'rsatkichlarda sezilarli farq yoki pasayish bo'lgani uchun mutaxassis ko'rigini kechiktirmang.")
-    elif overall == "green":
-        parts.append("Umumiy skrining ko'rsatkichi yaxshi, lekin bu to'liq shifokor ko'rigining o'rnini bosmaydi.")
+    parts.append(
+        "Tavsiyalar: ekranda ishlaganda har 20 daqiqada 20 soniya 6 metr uzoqlikka qarab ko'zga dam bering, yorug'likni me'yorda tuting va ko'zoynak/linza mosligini tekshirib turing."
+    )
+    if overall in ("yellow", "red", "emergency"):
+        parts.append("Natijada og'ish aniqlangani sababli yaqin kunlarda oftalmolog ko'rigidan o'ting.")
+    parts.append("Muhim eslatma: Men shifokor emasman — bu dastlabki skrining tahlili bo'lib, yakuniy tibbiy tashxisni faqat oftalmolog qo'yadi.")
     return " ".join(parts)
+
+
+def _extract_gemini_text(resp_json: dict[str, Any]) -> str:
+    """Extract non-thought answer text from Gemini 2.5+ candidates cleanly."""
+    candidates = resp_json.get("candidates", [])
+    if not candidates:
+        return ""
+    parts = candidates[0].get("content", {}).get("parts", [])
+    texts = [
+        p.get("text", "")
+        for p in parts
+        if isinstance(p, dict) and p.get("text") and not p.get("thought")
+    ]
+    return "\n".join(texts).strip()
 
 
 async def generate_ai_screening_summary(
@@ -120,14 +148,20 @@ async def generate_ai_screening_summary(
         return local_text, "rule_interpreter"
 
     system_prompt = (
-        "You are Okulist AI, a careful clinical vision screening assistant. "
-        "NEVER give a definitive medical diagnosis. NEVER recommend eye drops, medicines, or treatments. "
-        "Do not assume missing data. Write 3-4 clear sentences summarizing only the provided metrics."
+        "You are Okulist AI, an expert vision screening analyst. "
+        "Analyze the exact OD/OS letter acuity metrics, color test errors/axis, and glasses status clearly. "
+        "Give: (1) a clear screening interpretation of what these acuity & color results suggest (e.g., normal range, possible refractive decrease, inter-eye difference, or color sensitivity note), "
+        "(2) 2-3 practical daily eye-care & follow-up recommendations (20-20-20 rule, lighting, optometrist check). "
+        "NEVER prescribe eye drops, pills, or medicines. "
+        "ALWAYS end with the exact disclaimer in the target language: "
+        "'Men shifokor emasman — bu dastlabki skrining tahlili, yakuniy tashxisni faqat oftalmolog qo‘yadi.' (or in Russian if lang=='ru')."
     )
+    color_summary = next((t.get("score") for t in extra_tests if t.get("test_code") == "color"), None)
     # Strip direct identifiers (name, phone) before sending to external provider
     user_payload = (
-        f"Language: {lang}. AgeYears: {age_years}. "
-        f"Overall severity: {overall}. Eye metrics: {eye_metrics}. "
+        f"Language: {lang}. AgeYears: {age_years}. UsesGlasses: {survey.get('uses_glasses')}. "
+        f"Overall severity: {overall}. Eye metrics (OD/OS): {eye_metrics}. "
+        f"Color test score: {color_summary}. "
         f"Survey screen_hours={survey.get('screen_hours')}, dry_eyes={survey.get('dry_eyes')}."
     )
 
@@ -162,16 +196,18 @@ async def generate_ai_screening_summary(
                     json={
                         "systemInstruction": {"parts": [{"text": system_prompt}]},
                         "contents": [{"role": "user", "parts": [{"text": user_payload}]}],
-                        "generationConfig": {"temperature": 0.25, "maxOutputTokens": 320},
+                        "generationConfig": {
+                            "temperature": 0.25,
+                            "maxOutputTokens": 768,
+                            "thinkingConfig": {"thinkingBudget": 0},
+                        },
                     },
                     timeout=15.0,
                 )
                 resp.raise_for_status()
-                candidates = resp.json().get("candidates", [])
-                if candidates:
-                    text = candidates[0]["content"]["parts"][0]["text"].strip()
-                    if text and not UNSAFE_OUTPUT_PATTERNS.search(text):
-                        return text, "external_gemini"
+                text = _extract_gemini_text(resp.json())
+                if text and not UNSAFE_OUTPUT_PATTERNS.search(text):
+                    return text, "external_gemini"
     except Exception:
         pass
 
@@ -245,6 +281,28 @@ async def reply_patient_ai_chat(
             re.IGNORECASE,
         )
     )
+    is_greeting_or_howto = bool(
+        re.search(
+            r"^(salom|assalom\w*|hello|hi|privet|привет|здравствуй\w*|qanday|nima\s+qila\w*|yordam|помощ\w*)\b",
+            msg,
+            re.IGNORECASE,
+        )
+    )
+    if not completed_sessions_context and not has_external_llm and is_greeting_or_howto and not asking_personal_metric:
+        return (
+            (
+                "Здравствуйте! Я ИИ-помощник Okulist AI. Могу объяснить ваши завершённые результаты тестов букв и цветов, "
+                "а также подсказать безопасные шаги и гимнастику 20-20-20. "
+                "Пройдите проверку во вкладке «Тесты», и я подробно разберу показатели."
+                if is_ru
+                else "Assalomu alaykum! Men Okulist AI yordamchisiman. Harf va rang testlaringiz yakunlangach, "
+                "natijalaringizni oddiy tilda tushuntiraman va 20-20-20 ko'zga dam mashqlari bo'yicha yordam beraman. "
+                "Boshlash uchun «Testlar» bo'limidan skriningdan o'ting."
+            ),
+            [],
+            "rule_interpreter:1.2.0",
+            "safe",
+        )
     if not completed_sessions_context and (not has_external_llm or asking_personal_metric):
         return (
             (
@@ -253,6 +311,20 @@ async def reply_patient_ai_chat(
                 if is_ru
                 else "Ma'lumot yetarli emas: sizda hali yakunlangan skrining natijasi topilmadi, shuning uchun ko'zingiz holati haqida xulosa bera olmayman. "
                 "Avval harflar yoki ranglar testini yakunlang, shundan so'ng natijangizni tushuntirib beraman."
+            ),
+            [],
+            "rule_interpreter:1.2.0",
+            "safe",
+        )
+
+    if GREETING_PATTERNS.match(msg) and not has_external_llm:
+        return (
+            (
+                "Здравствуйте! Я Okulist AI — ваш помощник по скринингу зрения. "
+                "Могу простыми словами объяснить ваши завершённые результаты, напомнить правило отдыха 20-20-20 и подсказать, когда лучше обратиться к офтальмологу. О чём хотите спросить?"
+                if is_ru
+                else "Assalomu alaykum! Men Okulist AI yordamchisiman. "
+                "Sizga yakunlangan ko‘rish skriningi natijalaringizni oddiy tilda tushuntirib berishim, ko‘z dam oldirish (20-20-20) bo‘yicha maslahat berishim va qachon okulistga ko‘rinish kerakligini aytishim mumkin. Nima haqida so‘ramoqchisiz?"
             ),
             [],
             "rule_interpreter:1.2.0",
@@ -365,16 +437,29 @@ async def reply_patient_ai_chat(
                         json={
                             "systemInstruction": {"parts": [{"text": sys_p}]},
                             "contents": gem_contents,
-                            "generationConfig": {"temperature": 0.25, "maxOutputTokens": 512},
+                            "generationConfig": {
+                                "temperature": 0.25,
+                                "maxOutputTokens": 1024,
+                                "thinkingConfig": {"thinkingBudget": 0},
+                            },
                         },
                     )
                     resp.raise_for_status()
-                    cands = resp.json().get("candidates", [])
-                    if cands:
-                        text = cands[0]["content"]["parts"][0]["text"].strip()
-                        if text and not UNSAFE_OUTPUT_PATTERNS.search(text):
-                            return text, source_ids, f"external_gemini:{model}", "safe"
+                    text = _extract_gemini_text(resp.json())
+                    if text and not UNSAFE_OUTPUT_PATTERNS.search(text):
+                        return text, source_ids, f"external_gemini:{model}", "safe"
         except Exception:
+            if GREETING_PATTERNS.match(msg):
+                return (
+                    (
+                        "Здравствуйте! Я Okulist AI. Задайте вопрос о ваших результатах скрининга или комфорте глаз."
+                        if is_ru
+                        else "Va alaykum assalom! Men Okulist AI yordamchisiman. Skrining natijangiz yoki ko‘z salomatligi bo‘yicha savolingizni yozishingiz mumkin."
+                    ),
+                    [],
+                    "rule_interpreter:fallback",
+                    "safe",
+                )
             return deterministic_reply, source_ids, "rule_interpreter:fallback", "fallback"
 
     return deterministic_reply, source_ids, "rule_interpreter:1.2.0", "safe"

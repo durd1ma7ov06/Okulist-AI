@@ -1,43 +1,38 @@
-# KO'ZIM — Telegram Mini App: ovozli ko'rish skrining va maslahatchi
+# Okulist AI
 
-> **Muhim ogohlantirish:** Ushbu ilova tibbiy tashxis qo'ymaydi, dori yoki davolash tavsiya qilmaydi. Bu faqat dastlabki ko'rish skriningi va shifokorga yo'naltiruvchi vositadir.
+Ko‘rish skriningi uchun sayt, Telegram Mini App, klinika qurilmasi va API. Ilova dastlabki skrining natijasini ko‘rsatadi; tibbiy tashxis o‘rnini bosmaydi.
 
-## Tuzilma (Monorepo)
+- **Sayt:** [okulist.ursu.uz](https://okulist.ursu.uz) — yagona landing, ro‘yxatdan o‘tish, testlar, natijalar va admin panel.
+- **Telegram:** [@okulistAI_bot](https://t.me/okulistAI_bot) — Mini App va klinika QR kodi orqali PDF hisobotni olish.
+- **Klinika qurilmasi:** alohida iPad/kiosk interfeysi, ovozli harf testi, rang testi va natija QR kodi.
 
-- `/web` — Telegram Mini App frontend (React + Vite + TypeScript + Tailwind + Framer Motion)
-- `/api` — Backend REST API (FastAPI + Python + deterministik maslahat dvigateli)
-- `/bot` — Telegram Bot (`aiogram 3`, Faza 3 da to'ldiriladi)
-- `/ml` — O'zbekcha ovozli buyruqlar (KWS/Whisper) o'qitish va ma'lumot yig'ish (Faza 5)
-- `/docs` — PostgreSQL sxema, qabul mezonlari va texnik eslatmalar
+## Tuzilma
 
-## Ishga tushirish (Mahalliy dev)
+| Papka | Vazifasi |
+| --- | --- |
+| [`web/`](web/) | React/Vite sayt va Mini App |
+| [`api/`](api/) | FastAPI, skrining, profillar, hisobotlar, admin statistikasi |
+| [`bot/`](bot/) | Telegram bot va kiosk natijasini profilga bog‘lash |
+| [`kiosk/`](kiosk/) | Klinika qurilmasi uchun alohida React ilova |
+| [`docs/`](docs/) | Sxema va texnik hujjatlar |
 
-### 1. Backend (`/api`)
+## Mahalliy ishga tushirish
+
+1. `.env.example` dan `.env` yarating. `JWT_SECRET`, `STAFF_LOGIN_PASSWORD`, `TELEGRAM_BOT_TOKEN` va kiosk kalit/PIN qiymatlarini o‘zingiz belgilang. Haqiqiy kalitlarni Git’ga qo‘shmang.
+2. API uchun `cd api`, `python -m venv .venv`, `pip install -r requirements.txt`, so‘ng `uvicorn app.main:app --reload --port 8001` ni ishga tushiring.
+3. Sayt uchun `cd web`, `npm ci`, `npm run dev` ni ishga tushiring.
+4. Qurilma interfeysi uchun `cd kiosk`, `npm ci`, `npm run dev` ni ishga tushiring. Qurilma sozlamalari [`kiosk/README.md`](kiosk/README.md) da.
+
+`docker compose up --build` PostgreSQL, API va botni ko‘taradi. Compose haqiqiy maxfiy qiymatlar berilmasa ishga tushmaydi. PostgreSQL paroli URL ichida ishlatilgani uchun URL uchun xavfsiz belgilarni tanlang yoki tegishli qiymatni kodlang.
+
+## Tekshiruv
+
 ```bash
-cd api
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# Linux/macOS: source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+cd api && python -m pytest
+cd ../web && npm test && npm run build
+cd ../kiosk && npm test && npm run build
 ```
 
-### 2. Frontend (`/web`)
-```bash
-cd web
-npm install
-npm run dev
-```
+Admin paneli `/admin` manzilida ochiladi. Jins ko‘rsatkichi foydalanuvchi o‘zi kiritgan qiymatdan olinadi; kiritilmagan profillar alohida sanaladi. Tekshiruvchi bemor kartasini faqat tegishli ruxsat bilan ko‘radi. Admin AI bo‘limi mahalliy jamlangan xulosani beradi; tashqi AI uzatishi alohida `ADMIN_AI_EXTERNAL_ENABLED=true` sozlamasisiz o‘chiq.
 
-### 3. Testlar
-```bash
-# Backend testlari
-cd api && pytest
-
-# Frontend testlari
-cd web && npm test
-```
-
-## Muhit o'zgaruvchilari
-`.env.example` faylidan nusxa olib `.env` yarating. Mahalliy brauzerda Telegram tashqarisida tekshirish uchun `ALLOW_DEV_AUTH=true` ishlatiladi (ishlab chiqarishda `false` bo'lishi shart).
-
+Sayt build va prerender tafsilotlari [`web/README.md`](web/README.md) da. Haqiqiy iPad ekran, mikrofon va QR skanerlash sinovi klinikadagi qurilmada alohida o‘tkazilishi kerak.

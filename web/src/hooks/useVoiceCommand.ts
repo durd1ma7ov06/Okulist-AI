@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LangCode, VocabType } from '../types'
 import { sendSttCommand } from '../lib/api'
 import { matchVocab } from '../lib/vocabMatcher'
@@ -21,6 +21,7 @@ interface UseVoiceCommandOptions {
   lang: LangCode
   sessionId: string | null
   expected?: string
+  trialKey?: string
   onRecognized: (label: string, rawText: string) => void
   onUnrecognized?: (rawText: string) => void
 }
@@ -45,6 +46,7 @@ export function useVoiceCommand({
   lang,
   sessionId,
   expected,
+  trialKey,
   onRecognized,
   onUnrecognized,
 }: UseVoiceCommandOptions) {
@@ -66,6 +68,11 @@ export function useVoiceCommand({
   const recorderRef = useRef<MediaRecorder | null>(null)
   const isSpeakingRef = useRef(false)
   const cooldownUntilRef = useRef(0)
+  const acceptedTrialRef = useRef<string | null>(null)
+  const activeTrialRef = useRef(trialKey ?? expected ?? vocab)
+  const activeRef = useRef(true)
+  const enabledRef = useRef(enabled)
+  enabledRef.current = enabled
 
   const onRecognizedRef = useRef(onRecognized)
   const onUnrecognizedRef = useRef(onUnrecognized)
@@ -74,9 +81,34 @@ export function useVoiceCommand({
   onUnrecognizedRef.current = onUnrecognized
   expectedRef.current = expected
 
-  const srLocales = lang === 'ru' ? ['ru-RU', 'en-US'] : ['ru-RU', 'uz-UZ', 'en-US']
+  const srLocales = useMemo(
+    () => lang === 'ru' ? ['ru-RU', 'en-US'] : ['uz-UZ', 'ru-RU', 'en-US'],
+    [lang],
+  )
+  const activeTrial = trialKey ?? expected ?? vocab
+  if (activeTrialRef.current !== activeTrial) {
+    activeTrialRef.current = activeTrial
+    acceptedTrialRef.current = null
+    cooldownUntilRef.current = Date.now() + 250
+  }
+
+  useEffect(() => {
+    activeRef.current = true
+    return () => { activeRef.current = false }
+  }, [])
+
+  useEffect(() => {
+    setLastTranscript('')
+    setRecognizedLabel(null)
+    setVoiceState((previous) =>
+      previous === 'recognized' || previous === 'unrecognized' ? 'listening' : previous,
+    )
+  }, [activeTrial])
 
   const markMatched = useCallback((label: string, rawText: string) => {
+    if (!activeRef.current || !enabledRef.current) return
+    if (acceptedTrialRef.current === activeTrialRef.current) return
+    acceptedTrialRef.current = activeTrialRef.current
     cooldownUntilRef.current = Date.now() + 950
     setIsListeningSpeech(false)
     setRecognizedLabel(label)
@@ -205,12 +237,13 @@ export function useVoiceCommand({
     const activeLocale = srLocales[srLocaleIndex % srLocales.length]
     const rec = new SR()
     rec.continuous = true
-    rec.interimResults = true
+    rec.interimResults = false
     rec.lang = activeLocale
 
     rec.onresult = (event) => {
       if (Date.now() < cooldownUntilRef.current) return
       const latest = event.results[event.results.length - 1]
+      if (!latest?.isFinal || acceptedTrialRef.current === activeTrialRef.current) return
       const transcript = latest?.[0]?.transcript?.trim() ?? ''
       if (!transcript) return
       setLastTranscript(transcript)
@@ -218,7 +251,7 @@ export function useVoiceCommand({
       const matched = matchVocab(transcript, vocab)
       if (matched.label && matched.confidence >= 0.78) {
         markMatched(matched.label, transcript)
-      } else if (latest?.isFinal) {
+      } else {
         setVoiceState('unrecognized')
         onUnrecognizedRef.current?.(transcript)
       }
@@ -231,7 +264,7 @@ export function useVoiceCommand({
       } else if (ev.error === 'network') {
         setVoiceState('connection_error')
       } else if (ev.error === 'language-not-supported') {
-        setSrLocaleIndex((idx) => idx + 1)
+        setSrLocaleIndex((idx) => Math.min(idx + 1, srLocales.length - 1))
       }
     }
 
@@ -281,6 +314,8 @@ export function useVoiceCommand({
 
     const startSnippetRecording = () => {
       if (isSpeakingRef.current || typeof MediaRecorder === 'undefined') return
+      if (acceptedTrialRef.current === activeTrialRef.current) return
+      const recordingTrial = activeTrialRef.current
       isSpeakingRef.current = true
       setIsListeningSpeech(true)
       speechStartedAt = Date.now()
@@ -307,7 +342,12 @@ export function useVoiceCommand({
         isSpeakingRef.current = false
         setIsListeningSpeech(false)
 
-        if (Date.now() < cooldownUntilRef.current) return
+        if (
+          !activeRef.current || !enabledRef.current ||
+          Date.now() < cooldownUntilRef.current ||
+          recordingTrial !== activeTrialRef.current ||
+          acceptedTrialRef.current === recordingTrial
+        ) return
         if (spokeDuration < 110) return
 
         const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
@@ -317,11 +357,21 @@ export function useVoiceCommand({
         setVoiceState('processing')
         try {
           const res = await sendSttCommand(blob, vocab, sessionId, expectedRef.current)
-          if (Date.now() < cooldownUntilRef.current) return
+          if (
+            !activeRef.current || !enabledRef.current ||
+            Date.now() < cooldownUntilRef.current ||
+            recordingTrial !== activeTrialRef.current ||
+            acceptedTrialRef.current === recordingTrial
+          ) return
           if (res.raw_transcript) {
             setLastTranscript(res.raw_transcript)
           }
-          if (res.label && res.confidence >= 0.75) {
+          const verified = matchVocab(res.raw_transcript || '', vocab)
+          const sttConfirmed =
+            res.label &&
+            res.confidence >= 0.78 &&
+            (res.label === verified.label || verified.label === null)
+          if (sttConfirmed && res.label) {
             markMatched(res.label, res.raw_transcript || res.label)
           } else {
             setVoiceState('unrecognized')
@@ -330,7 +380,9 @@ export function useVoiceCommand({
             }
           }
         } catch {
-          setVoiceState('connection_error')
+          if (recordingTrial === activeTrialRef.current && acceptedTrialRef.current !== recordingTrial) {
+            setVoiceState('connection_error')
+          }
         } finally {
           setIsProcessing(false)
         }
@@ -415,7 +467,9 @@ export function useVoiceCommand({
         ? 'paused'
         : isProcessing
           ? 'processing'
-          : voiceState
+          : isListeningSpeech
+            ? 'listening'
+            : voiceState
 
   return {
     micReady,

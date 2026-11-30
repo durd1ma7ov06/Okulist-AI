@@ -1,10 +1,12 @@
-import { Layers, Leaf, Mic, Palette, PlayCircle, Sparkles } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { Layers, Leaf, Mic, PlayCircle, Sparkles } from 'lucide-react'
 import type { LangCode } from '../types'
 
 interface TestsHubViewProps {
   lang: LangCode
   authReady: boolean
   isOffline: boolean
+  isDemo?: boolean
   busy: boolean
   onStartLetters: () => void
   onStartColor: () => void
@@ -18,6 +20,7 @@ export function TestsHubView({
   lang,
   authReady,
   isOffline,
+  isDemo = false,
   busy,
   onStartLetters,
   onStartColor,
@@ -29,32 +32,41 @@ export function TestsHubView({
   const isRu = lang === 'ru'
 
   return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-extrabold">{isRu ? 'Тесты' : 'Testlar'}</h1>
-        <p className="mt-1 text-sm text-[var(--muted)]">
+    <div className="flex flex-col gap-6">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22 }}
+      >
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-[34px]">{isRu ? 'Тесты' : 'Testlar'}</h1>
+        <p className="mt-1.5 text-[15px] text-[var(--muted)]">
           {isRu
             ? 'Выберите проверку или упражнение для отдыха глаз.'
             : "Tekshiruv turini yoki ko'zga dam beruvchi mashqni tanlang."}
         </p>
-      </div>
+      </motion.div>
 
-      {/* Three Core Cards matching 01 Panel 2 (Harf testi, Rang testi, Ko'zga dam) */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      {/* Three Core Cards matching Handoff Image 1 Panel 2 & Desktop proportions */}
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {/* Card 1: Harf testi (Voice only) */}
-        <div className="glass-panel flex flex-col justify-between rounded-[22px] bg-[var(--mint-soft)]/50 p-5">
-          <div className="flex items-start gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-[var(--primary)] shadow-xs">
-              <Mic className="h-6 w-6" />
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.04 }}
+          className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] bg-[var(--mint-soft)]/75 p-7"
+        >
+          <div className="flex items-start gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white text-[var(--primary)] shadow-xs dark:bg-[var(--surface)]">
+              <Mic className="h-8 w-8" />
             </div>
             <div>
-              <h2 className="text-lg font-extrabold">{isRu ? 'Тест букв' : 'Harf testi'}</h2>
-              <p className="text-xs font-semibold text-[var(--primary)]">
+              <span className="inline-block rounded-full bg-white/85 px-3 py-0.5 text-[11px] font-bold text-[var(--primary)] dark:bg-[var(--surface)]">
                 {isRu ? 'Голосовой ответ' : "Og'zaki javob"}
-              </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
+              </span>
+              <h2 className="mt-2 text-2xl font-extrabold leading-tight">{isRu ? 'Тест букв' : 'Harf testi'}</h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
                 {isRu
-                  ? 'Правый и левый глаз отдельно.'
+                  ? 'Правый и левый глаз проверяются отдельно.'
                   : "O'ng va chap ko'z alohida tekshiriladi."}
               </p>
             </div>
@@ -63,26 +75,34 @@ export function TestsHubView({
             type="button"
             disabled={!authReady}
             onClick={onStartLetters}
-            className="glass-cta mt-4 min-h-[46px] w-full rounded-xl text-sm font-bold disabled:opacity-60"
+            className="glass-cta mt-6 min-h-[54px] w-full rounded-2xl text-[15px] font-bold disabled:opacity-60"
           >
             {isRu ? 'Начать' : 'Boshlash'}
           </button>
-        </div>
+        </motion.div>
 
-        {/* Card 2: Rang testi (Tap only) */}
-        <div className="glass-panel flex flex-col justify-between rounded-[22px] bg-[var(--amber-soft)]/70 p-5">
-          <div className="flex items-start gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-[var(--warn)] shadow-xs">
-              <Palette className="h-6 w-6" />
+        {/* Card 2: Rang testi (Tap only) — 2x2 digit grid icon matching Handoff Panel 2 */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.08 }}
+          className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] bg-[var(--amber-soft)]/85 p-7"
+        >
+          <div className="flex items-start gap-4">
+            <div className="grid h-16 w-16 shrink-0 grid-cols-2 gap-1.5 rounded-2xl bg-white p-2 shadow-xs dark:bg-[var(--surface)]" aria-hidden="true">
+              <span className="flex items-center justify-center rounded-md bg-amber-100 text-xs font-extrabold text-amber-800">1</span>
+              <span className="flex items-center justify-center rounded-md bg-emerald-100 text-xs font-extrabold text-emerald-800">2</span>
+              <span className="flex items-center justify-center rounded-md bg-orange-100 text-xs font-extrabold text-orange-800">3</span>
+              <span className="flex items-center justify-center rounded-md bg-teal-100 text-xs font-extrabold text-teal-800">4</span>
             </div>
             <div>
-              <h2 className="text-lg font-extrabold">{isRu ? 'Тест цветов' : 'Rang testi'}</h2>
-              <p className="text-xs font-semibold text-[var(--warn)]">
-                {isRu ? 'Выберите нажатием' : 'Sonni bosib tanlang'}
-              </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
+              <span className="inline-block rounded-full bg-white/85 px-3 py-0.5 text-[11px] font-bold text-[var(--warn)] dark:bg-[var(--surface)]">
+                {isRu ? 'Нажатие' : 'Sonni bosib tanlang'}
+              </span>
+              <h2 className="mt-2 text-2xl font-extrabold leading-tight">{isRu ? 'Тест цветов' : 'Rang testi'}</h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
                 {isRu
-                  ? 'Без микрофона: выберите число кнопкой.'
+                  ? 'Без микрофона: выберите число на экране.'
                   : 'Mikrofonsiz: doira ichidagi sonni bosing.'}
               </p>
             </div>
@@ -91,44 +111,56 @@ export function TestsHubView({
             type="button"
             disabled={!authReady}
             onClick={onStartColor}
-            className="glass-cta mt-4 min-h-[46px] w-full rounded-xl text-sm font-bold disabled:opacity-60"
+            className="glass-cta mt-6 min-h-[54px] w-full rounded-2xl text-[15px] font-bold disabled:opacity-60"
           >
             {isRu ? 'Начать' : 'Boshlash'}
           </button>
-        </div>
+        </motion.div>
 
         {/* Card 3: Ko'zga dam */}
-        <div className="glass-panel flex flex-col justify-between rounded-[22px] p-5">
-          <div className="flex items-start gap-3.5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--mint-soft)] text-[var(--primary)]">
-              <Leaf className="h-6 w-6" />
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.12 }}
+          className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] p-7"
+        >
+          <div className="flex items-start gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[var(--mint-soft)] text-[var(--primary)]">
+              <Leaf className="h-8 w-8" />
             </div>
             <div>
-              <h2 className="text-lg font-extrabold">{isRu ? 'Отдых для глаз' : "Ko'zga dam"}</h2>
-              <p className="text-xs font-semibold text-[var(--primary)]">20-20-20 & Palming</p>
-              <p className="mt-1 text-xs text-[var(--muted)]">
+              <span className="inline-block rounded-full bg-[var(--mint-soft)] px-3 py-0.5 text-[11px] font-bold text-[var(--primary)]">
+                20-20-20 &amp; Palming
+              </span>
+              <h2 className="mt-2 text-2xl font-extrabold leading-tight">{isRu ? 'Отдых для глаз' : "Ko'zga dam"}</h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
                 {isRu
-                  ? 'Расслабьте глаза с таймером.'
-                  : "Ko'zlarni dam oldiring (davolash emas)."}
+                  ? 'Снимите усталость глаз с таймером.'
+                  : "Ko'zlarni dam oldiring va charchoqni kamaytiring."}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onOpenExercises}
-            className="mt-4 min-h-[46px] w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] text-sm font-bold text-[var(--text)] hover:bg-[var(--mint-soft)]"
+            className="mt-6 min-h-[54px] w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[15px] font-bold text-[var(--text)] transition-colors hover:border-[var(--primary)]/40 hover:bg-[var(--mint-soft)]"
           >
             {isRu ? 'Начать' : 'Boshlash'}
           </button>
-        </div>
+        </motion.div>
       </div>
 
       {/* Combined & Extended Screening Options */}
-      <div className="glass-panel rounded-[22px] p-5">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, delay: 0.16 }}
+        className="glass-panel rounded-[24px] p-6"
+      >
         <h3 className="text-sm font-extrabold">
           {isRu ? 'Комплексные программы' : "Qo'shimcha kompleks tekshiruvlar"}
         </h3>
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <button
             type="button"
             disabled={!authReady}
@@ -155,17 +187,17 @@ export function TestsHubView({
 
           <button
             type="button"
-            disabled={isOffline || busy}
+            disabled={(isOffline && !isDemo) || busy}
             onClick={onRunJudgeDemo}
             className="flex min-h-[54px] items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left text-xs font-bold text-[var(--accent-sky)] hover:border-[var(--accent-sky)]/50 disabled:opacity-50"
           >
             <span className="flex items-center gap-2">
               <PlayCircle className="h-4 w-4" />
-              {isRu ? 'Демо результат' : 'Hakamlar Demo'}
+              {isRu ? 'Пример результата' : 'Namunaviy natija'}
             </span>
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   )
 }

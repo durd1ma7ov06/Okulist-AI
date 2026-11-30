@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowDown,
   ArrowLeft,
@@ -147,8 +148,6 @@ export function VisionTestView({
   const completedRowsRef = useRef<RowTrialRecord[]>([])
   const currentTrialsRef = useRef<RowTrialRecord['trials']>([])
   const completedSentRef = useRef(false)
-  const totalAnsweredRef = useRef(0)
-  const [answeredCount, setAnsweredCount] = useState(0)
 
   const currentLogMar = LOGMAR_ROWS[rowIndex]
   const optotypePx = useMemo(
@@ -226,9 +225,6 @@ export function VisionTestView({
       const expected = String(items[trialIndex])
       const isCorrect = answer === expected
 
-      totalAnsweredRef.current += 1
-      setAnsweredCount(totalAnsweredRef.current)
-
       if (viaVoice) {
         setFeedbackBadge(answer === 'unknown' ? t.directions.unknown : answer.toUpperCase())
         playCue('ok', muted)
@@ -289,17 +285,18 @@ export function VisionTestView({
     lang,
     sessionId,
     expected: String(items[trialIndex]),
+    trialKey: `${eye}-${rowIndex}-${trialIndex}`,
     onRecognized: (label) => submitAnswer(label, false, true),
     onUnrecognized: () => playCue('retry', muted),
   })
 
   useEffect(() => {
     if (
+      mode === 'letters' ||
       pausedForTts ||
       userPaused ||
       voice.isListeningSpeech ||
-      voice.isProcessing ||
-      (mode === 'letters' && (voice.micDenied || voice.voiceState === 'connection_error'))
+      voice.isProcessing
     ) {
       return
     }
@@ -320,62 +317,40 @@ export function VisionTestView({
     userPaused,
     voice.isListeningSpeech,
     voice.isProcessing,
-    voice.micDenied,
-    voice.voiceState,
   ])
 
   const currentItem = items[trialIndex]
   const stageBg = inverted ? 'bg-[#0b1517] text-white border-white/15' : 'bg-white text-[#173438] border-[var(--border)]'
   const statusMeta = getVoiceStateMeta(voice.voiceState, voice.recognizedLabel, lang)
+  const voiceUnavailable = voice.micDenied || voice.voiceState === 'connection_error'
   const waveBars = [0.4, 0.72, 0.95, 0.65, 1.0, 0.8, 0.5, 0.9, 0.6, 0.45]
   const progressPct = Math.min(100, Math.max(8, Math.round(((rowIndex + 1) / LOGMAR_ROWS.length) * 100)))
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-3.5">
-      {/* Top Test Header */}
-      <div className="glass-panel flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          {onExit && (
-            <button
-              type="button"
-              onClick={() => {
-                stopVoiceAnnouncement()
-                onExit()
-              }}
-              aria-label={isRu ? 'Выйти из теста' : 'Testdan chiqish'}
-              className="glass-sub inline-flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-[var(--muted)] hover:text-[var(--text)]"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{isRu ? 'Выйти' : 'Chiqish'}</span>
-            </button>
-          )}
-          <div>
-            <h2 className="text-sm font-extrabold sm:text-base">
-              {mode === 'letters'
-                ? isRu
-                  ? 'Тест букв · Голосовой ответ'
-                  : "Harf testi · Og'zaki javob"
-                : isRu
-                  ? 'Направление E'
-                  : "E harfi yo'nalishi"}
-            </h2>
-            <p className="text-[11px] text-[var(--muted)]">
-              {isRu ? 'Оценка остроты зрения' : "Ko'rish o'tkirligini baholash"}
-            </p>
-          </div>
+    <div className="flex w-full flex-col gap-3.5">
+      {/* Top Test Header matching Handoff Image 2 Panel 2 & Image 4 Panel 1 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+            {mode === 'letters'
+              ? isRu
+                ? 'Тест букв · Голосовой ответ'
+                : "Harf testi · Og'zaki javob"
+              : isRu
+                ? 'Направление E'
+                : "E harfi yo'nalishi"}
+          </h1>
+          <p className="hidden text-xs text-[var(--muted)] sm:block">
+            {isRu ? 'Оценка остроты зрения' : "Ko'rish aniqligini baholash testi"}
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--mint-soft)] px-3 py-1 text-xs font-bold text-[var(--primary)]">
-            <Eye className="h-3.5 w-3.5" />
-            {eye === 'OD' ? t.testEyeRight : t.testEyeLeft}
-          </span>
-          <span className="tabular-nums glass-sub rounded-full px-3 py-1 text-xs font-bold">
-            {logMarToSnellen(currentLogMar)} ({logMarToDecimal(currentLogMar)})
-          </span>
-          <span className="tabular-nums glass-sub rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--muted)]">
-            {secondsLeft}s
-          </span>
+        <div className="flex items-center gap-1.5">
+          {mode !== 'letters' && (
+            <span className="tabular-nums glass-sub rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--muted)]">
+              {secondsLeft}s
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setUserPaused((p) => !p)}
@@ -400,70 +375,114 @@ export function VisionTestView({
           >
             <Contrast className="h-3.5 w-3.5" />
           </button>
+          {onExit && (
+            <button
+              type="button"
+              onClick={() => {
+                stopVoiceAnnouncement()
+                onExit()
+              }}
+              aria-label={isRu ? 'Выйти из теста' : 'Testdan chiqish'}
+              className="glass-sub inline-flex h-8 items-center gap-1 rounded-full px-3 text-xs font-bold text-[var(--muted)] hover:text-[var(--text)]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{isRu ? 'Выйти' : 'Chiqish'}</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Progress Row */}
-      <div className="flex items-center gap-3 px-1">
-        <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
-          <div
-            className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-300"
-            style={{ width: `${progressPct}%` }}
-          />
+      {/* Eye Badge + Progress Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--mint-soft)] px-3 py-1 text-xs font-bold text-[var(--primary)]">
+          <Eye className="h-3.5 w-3.5" />
+          {eye === 'OD' ? t.testEyeRight : t.testEyeLeft}
+        </span>
+        <div className="flex min-w-[160px] flex-1 items-center gap-2.5">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
+            <div
+              className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <span className="tabular-nums text-xs font-bold text-[var(--muted)]">
+            {rowIndex + 1}/{LOGMAR_ROWS.length}
+          </span>
         </div>
-        <span className="tabular-nums text-xs font-bold text-[var(--muted)]">
-          {isRu ? `Шаг ${rowIndex + 1}/${LOGMAR_ROWS.length}` : `${rowIndex + 1}/${LOGMAR_ROWS.length} · ${answeredCount} javob`}
+        <span className="tabular-nums hidden text-xs font-semibold text-[var(--muted)] sm:inline">
+          {Math.round(distanceMm / 10)} {isRu ? 'см' : 'sm'} · {logMarToSnellen(currentLogMar)} ({logMarToDecimal(currentLogMar)})
         </span>
       </div>
 
-      {/* Pure White / Undecorated Optotype Canvas + Voice Control Area */}
-      <div
-        className={`flex min-h-[64vh] flex-col justify-between rounded-[26px] border p-5 shadow-sm transition-colors sm:p-8 ${stageBg}`}
-      >
-        {/* Row trial indicator dots */}
-        <div className="flex items-center justify-center gap-1.5" aria-label="Row trials">
-          {[0, 1, 2].map((i) => {
-            const status = trialResults[i]
-            const cls =
-              status === true
-                ? 'bg-emerald-500'
-                : status === false
-                  ? 'bg-amber-500'
-                  : i === trialIndex
-                    ? 'bg-[var(--primary)]'
-                    : 'bg-current opacity-15'
-            return <span key={i} className={`h-2.5 w-2.5 rounded-full ${cls}`} />
-          })}
-        </div>
-
-        {/* Centered Single Upright Letter (Pure, No Distracting Decoration) */}
-        <div className="relative flex flex-1 flex-col items-center justify-center py-6">
-          <div className="flex min-h-[190px] w-full items-center justify-center sm:min-h-[220px]">
-            <OptotypeSvg
-              letter={mode === 'letters' ? (currentItem as OptotypeLetter) : 'E'}
-              direction={mode === 'e_chart' ? (currentItem as Direction) : undefined}
-              sizePx={optotypePx}
-              inverted={inverted}
-            />
+      {/* Pure White Undecorated Optotype Canvas + Voice Control Area */}
+      <div className="flex flex-col gap-3">
+        <div
+          className={`flex min-h-[240px] flex-col items-center justify-between rounded-[24px] border p-5 shadow-xs transition-colors sm:min-h-[300px] sm:p-8 ${stageBg}`}
+        >
+          {/* Row trial indicator dots */}
+          <div className="flex items-center justify-center gap-1.5" aria-label="Row trials">
+            {[0, 1, 2].map((i) => {
+              const status = trialResults[i]
+              const cls =
+                status === true
+                  ? 'bg-emerald-500'
+                  : status === false
+                    ? 'bg-amber-500'
+                    : i === trialIndex
+                      ? 'bg-[var(--primary)]'
+                      : 'bg-current opacity-15'
+              return <span key={i} className={`h-2.5 w-2.5 rounded-full ${cls}`} />
+            })}
           </div>
 
-          {feedbackBadge && (
-            <span className="mt-2 rounded-full bg-emerald-600 px-4 py-1 text-xs font-bold text-white shadow">
-              {isRu ? `Распознано: ${feedbackBadge}` : `Tushunildi: ${feedbackBadge}`} ✓
-            </span>
-          )}
+          {/* Centered Single Upright Letter (Pure, No Distracting Decoration) */}
+          <div className="relative flex flex-1 flex-col items-center justify-center py-6">
+            <div className="flex min-h-[160px] w-full items-center justify-center sm:min-h-[200px]">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={`${eye}-${rowIndex}-${trialIndex}`}
+                  initial={{ opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 1.04 }}
+                  transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex items-center justify-center"
+                >
+                  <OptotypeSvg
+                    letter={mode === 'letters' ? (currentItem as OptotypeLetter) : 'E'}
+                    direction={mode === 'e_chart' ? (currentItem as Direction) : undefined}
+                    sizePx={optotypePx}
+                    inverted={inverted}
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {feedbackBadge && (
+              <motion.span
+                initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                className="mt-2 rounded-full bg-emerald-600 px-4 py-1 text-xs font-bold text-white shadow"
+              >
+                {isRu ? `Распознано: ${feedbackBadge}` : `Tushunildi: ${feedbackBadge}`} ✓
+              </motion.span>
+            )}
+          </div>
+
+          <div className="h-2" />
         </div>
 
         {/* Bottom Interaction Section */}
         {mode === 'letters' ? (
-          <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 text-center">
-            {voice.micDenied ? (
+          <div className="mx-auto flex w-full max-w-md flex-col items-center gap-2.5 pt-1 text-center">
+            {voiceUnavailable ? (
               <div className="w-full rounded-2xl border border-[var(--bad)]/30 bg-red-500/5 p-4 text-center">
                 <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-red-500/15 text-[var(--bad)]">
                   <MicOff className="h-5 w-5" />
                 </div>
                 <p className="text-sm font-extrabold text-[var(--bad)]">
-                  {isRu ? 'Нет доступа к микрофону' : "Mikrofon ruxsati yo'q"}
+                  {voice.micDenied
+                    ? isRu ? 'Нет доступа к микрофону' : "Mikrofon ruxsati yo‘q"
+                    : isRu ? 'Нет связи с распознаванием речи' : 'Ovozni tanish bilan aloqa yo‘q'}
                 </p>
                 <p className="mt-1 text-xs text-[var(--muted)]">
                   {isRu
@@ -492,7 +511,7 @@ export function VisionTestView({
                         stopVoiceAnnouncement()
                         onExit()
                       }}
-                      className="rounded-xl border border-[var(--bad)]/35 px-4 text-xs font-bold text-[var(--bad)] min-h-[42px]"
+                      className="min-h-[42px] rounded-xl border border-[var(--bad)]/35 px-4 text-xs font-bold text-[var(--bad)]"
                     >
                       {isRu ? 'Выйти из теста' : 'Testdan chiqish'}
                     </button>
@@ -501,42 +520,50 @@ export function VisionTestView({
               </div>
             ) : (
               <>
-                <p className="text-sm font-bold sm:text-base">
+                <p className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-1.5 text-xs font-bold sm:text-sm">
                   {isRu ? 'Произнесите букву вслух' : "Ko'rgan harfni ovozda ayting"}
                 </p>
 
-                {/* Waveform + Central Mic Emblem */}
-                <div className="flex items-center justify-center gap-3">
-                  <div className="flex h-9 items-center gap-1" aria-hidden="true">
+                {/* Waveform + Central Mic Emblem with Halo */}
+                <div className="flex items-center justify-center gap-3.5 py-1">
+                  <div className="flex h-10 items-center gap-1" aria-hidden="true">
                     {waveBars.slice(0, 5).map((m, idx) => {
-                      const activeH = Math.max(8, Math.round(10 + voice.volumeLevel * 26 * m))
+                      const activeH = Math.max(8, Math.round(10 + voice.volumeLevel * 28 * m))
                       return (
                         <span
                           key={idx}
-                          className="w-1 rounded-full bg-[var(--primary)]/70 transition-[height] duration-75"
+                          className="w-1 rounded-full bg-[var(--primary)]/75 transition-[height] duration-75"
                           style={{ height: `${activeH}px` }}
                         />
                       )
                     })}
                   </div>
 
-                  <div
-                    className={`flex h-16 w-16 items-center justify-center rounded-full shadow-md transition-transform ${
-                      voice.voiceState === 'paused'
-                        ? 'bg-neutral-400 text-white'
-                        : 'glass-cta scale-100'
-                    }`}
-                  >
-                    <Mic className="h-7 w-7" />
+                  <div className="relative flex h-20 w-20 items-center justify-center rounded-full bg-[var(--mint-soft)]">
+                    {voice.voiceState === 'listening' && (
+                      <span
+                        aria-hidden="true"
+                        className="mic-pulse-ring absolute inset-0 rounded-full bg-[var(--primary)]/30"
+                      />
+                    )}
+                    <div
+                      className={`relative z-10 flex h-14 w-14 items-center justify-center rounded-full shadow-md transition-transform ${
+                        voice.voiceState === 'paused'
+                          ? 'bg-neutral-400 text-white'
+                          : 'glass-cta'
+                      }`}
+                    >
+                      <Mic className="h-7 w-7" />
+                    </div>
                   </div>
 
-                  <div className="flex h-9 items-center gap-1" aria-hidden="true">
+                  <div className="flex h-10 items-center gap-1" aria-hidden="true">
                     {waveBars.slice(5).map((m, idx) => {
-                      const activeH = Math.max(8, Math.round(10 + voice.volumeLevel * 26 * m))
+                      const activeH = Math.max(8, Math.round(10 + voice.volumeLevel * 28 * m))
                       return (
                         <span
                           key={idx}
-                          className="w-1 rounded-full bg-[var(--primary)]/70 transition-[height] duration-75"
+                          className="w-1 rounded-full bg-[var(--primary)]/75 transition-[height] duration-75"
                           style={{ height: `${activeH}px` }}
                         />
                       )
@@ -547,7 +574,7 @@ export function VisionTestView({
                 {/* Live Voice Status Badge */}
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold ${statusMeta.toneClass}`}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold ${statusMeta.toneClass}`}
                   >
                     {statusMeta.text}
                   </span>
@@ -558,29 +585,20 @@ export function VisionTestView({
                   )}
                 </div>
 
-                {/* Retry & "Ko'rmadim" non-letter controls */}
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => voice.retryListening()}
-                    className="glass-sub inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-xs font-bold"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5 text-[var(--primary)]" />
-                    {isRu ? 'Не расслышали? Повторить' : 'Eshitilmadi? Qayta urinish'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => submitAnswer('unknown', false, false)}
-                    className="rounded-full border border-[var(--border)] px-4 min-h-[40px] text-xs font-semibold text-[var(--muted)] hover:text-[var(--text)]"
-                  >
-                    {isRu ? 'Не вижу (пропустить)' : "Ko'rmadim"}
-                  </button>
-                </div>
+                {/* Retry & Voice Command Hints (no letter answer buttons) */}
+                <button
+                  type="button"
+                  onClick={() => voice.retryListening()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 text-xs font-bold hover:border-[var(--primary)]/40"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 text-[var(--primary)]" />
+                  {isRu ? 'Не расслышали? Повторить' : 'Eshitilmadi? Qayta urinish'}
+                </button>
 
-                <p className="text-[11px] text-[var(--muted)]">
+                <p className="rounded-full bg-[var(--surface)]/80 px-3.5 py-1 text-[11px] text-[var(--muted)]">
                   {isRu
-                    ? 'Голосовая команда: «Не вижу» • Клавиатура отключена'
-                    : "Ovozli buyruq: «Ko'rmadim» deb ayting • Klaviatura/tugma ishlatilmaydi"}
+                    ? 'Голосовая команда: «Не вижу»'
+                    : "Ovozli buyruq: «Ko'rmadim» deb ayting"}
                 </p>
               </>
             )}

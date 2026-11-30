@@ -25,8 +25,25 @@ class Settings(BaseSettings):
     link_code_expire_minutes: int = 10
     allowed_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,"
-        "http://localhost:5174,http://127.0.0.1:5174"
+        "http://localhost:5174,http://127.0.0.1:5174,"
+        "http://localhost:5176,http://127.0.0.1:5176,"
+        "http://localhost:4173,http://127.0.0.1:4173"
     )
+    telegram_bot_username: str = "okulistAI_bot"
+    kiosk_bootstrap_secret: str = ""
+    kiosk_default_device_code: str = "kiosk-01"
+    kiosk_default_device_key: str = "okl-kiosk-dev-key-2026"
+    kiosk_default_admin_pin: str = "2026"
+    kiosk_default_px_per_mm: float = 5.20
+    kiosk_default_distance_mm: int = 1500
+    staff_login_username: str = "tekshiruvchi"
+    staff_login_password: str = ""
+    staff_display_name: str = "Tekshiruvchi"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_name: str = "Okulist AI"
     whisper_model_size: str = "base"
     ai_api_key: str = ""
     ai_provider: str = "gemini"
@@ -53,6 +70,12 @@ class Settings(BaseSettings):
             raise RuntimeError("JWT_SECRET must be at least 32 characters and rotated in production")
         if not self.telegram_bot_token.strip():
             raise RuntimeError("TELEGRAM_BOT_TOKEN must be configured in production")
+        if self.kiosk_default_device_key == "okl-kiosk-dev-key-2026":
+            raise RuntimeError("KIOSK_DEFAULT_DEVICE_KEY must be rotated in production")
+        if self.kiosk_default_admin_pin == "2026":
+            raise RuntimeError("KIOSK_DEFAULT_ADMIN_PIN must be rotated in production")
+        if not self.staff_login_password or len(self.staff_login_password) < 12:
+            raise RuntimeError("STAFF_LOGIN_PASSWORD must be configured in production")
 
 
 @lru_cache

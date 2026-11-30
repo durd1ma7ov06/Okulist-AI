@@ -46,6 +46,10 @@ export function setAuthToken(token: string | null): void {
   }
 }
 
+export function hasAuthToken(): boolean {
+  return Boolean(authToken)
+}
+
 export function getOrCreateBrowserClientKey(): string {
   if (typeof window === 'undefined') return 'ssr-client'
   let existing = window.localStorage.getItem(CLIENT_KEY_STORAGE)
@@ -71,7 +75,16 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers })
   if (!res.ok) {
     const text = await res.text()
-    throw new Error(text || `HTTP ${res.status}`)
+    let message = text
+    try {
+      const parsed = JSON.parse(text) as { detail?: string }
+      if (typeof parsed?.detail === 'string' && parsed.detail) {
+        message = parsed.detail
+      }
+    } catch {
+      // plain text response
+    }
+    throw new Error(message || `HTTP ${res.status}`)
   }
   if (res.status === 204) {
     return undefined as T
@@ -117,6 +130,7 @@ export async function verifyOtp(body: {
   code: string
   full_name?: string
   birth_year?: number
+  password?: string
   lang: LangCode
 }): Promise<{
   access_token: string
@@ -133,6 +147,105 @@ export async function verifyOtp(body: {
   })
   setAuthToken(data.access_token)
   return data
+}
+
+export async function requestEmailOtp(
+  email: string,
+  lang: LangCode,
+): Promise<{
+  status: string
+  expires_in_seconds: number
+  delivery_channel: string
+  dev_preview_code?: string | null
+}> {
+  return request('/api/auth/email-otp/request', {
+    method: 'POST',
+    body: JSON.stringify({ email, lang }),
+  })
+}
+
+export async function verifyEmailOtp(body: {
+  email: string
+  code: string
+  full_name?: string
+  birth_year?: number
+  password?: string
+  lang: LangCode
+}): Promise<{
+  access_token: string
+  user: User
+  default_profile_id: string
+}> {
+  const data = await request<{
+    access_token: string
+    user: User
+    default_profile_id: string
+  }>('/api/auth/email-otp/verify', {
+    method: 'POST',
+    body: JSON.stringify({ ...body, consent_accepted: true }),
+  })
+  setAuthToken(data.access_token)
+  return data
+}
+
+export async function passwordLogin(
+  identifier: string,
+  password: string,
+  lang: LangCode,
+): Promise<{
+  access_token: string
+  user: User
+  default_profile_id: string
+}> {
+  const data = await request<{
+    access_token: string
+    user: User
+    default_profile_id: string
+  }>('/api/auth/password-login', {
+    method: 'POST',
+    body: JSON.stringify({ identifier, password, lang }),
+  })
+  setAuthToken(data.access_token)
+  return data
+}
+
+export async function changePassword(
+  currentPassword: string | undefined,
+  newPassword: string,
+): Promise<{ status: string; has_password: boolean }> {
+  return request('/api/auth/password/change', {
+    method: 'POST',
+    body: JSON.stringify({
+      current_password: currentPassword || undefined,
+      new_password: newPassword,
+    }),
+  })
+}
+
+export async function resetPasswordWithOtp(
+  email: string,
+  code: string,
+  newPassword: string,
+  lang: LangCode,
+): Promise<{
+  access_token: string
+  user: User
+  default_profile_id: string
+}> {
+  const data = await request<{
+    access_token: string
+    user: User
+    default_profile_id: string
+  }>('/api/auth/password/reset', {
+    method: 'POST',
+    body: JSON.stringify({ email, code, new_password: newPassword, lang }),
+  })
+  setAuthToken(data.access_token)
+  return data
+}
+
+export function logoutSession(): void {
+  setAuthToken(null)
 }
 
 export async function loginByLinkCode(
@@ -202,6 +315,7 @@ export async function createProfile(body: {
   display_name?: string
   birth_year?: number
   uses_glasses?: boolean
+  gender?: 'female' | 'male' | 'undisclosed'
 }): Promise<Profile> {
   return request<Profile>('/api/profiles', {
     method: 'POST',
@@ -251,6 +365,7 @@ export async function updateProfile(
     display_name?: string
     birth_year?: number
     uses_glasses?: boolean
+    gender?: 'female' | 'male' | 'undisclosed'
     region_id?: string | null
     district_id?: string | null
     mahalla_id?: string | null
@@ -549,5 +664,76 @@ export async function sendCareMessage(
   return request<CareMessage>(`/api/care/threads/${threadId}/messages`, {
     method: 'POST',
     body: JSON.stringify({ body, ai_assisted }),
+  })
+}
+
+export interface AdminOverview {
+  period_days: number
+  timezone: string
+  generated_at: string
+  total_users: number
+  total_profiles: number
+  total_completed_sessions: number
+  kiosk_sessions: number
+  today_sessions: number
+  awaiting_review: number
+  period_sessions: number
+  new_users_period: number
+  screened_profiles_period: number
+  started_sessions_period: number
+  completion_rate: number
+  breakdown: { green: number; yellow: number; red: number; emergency: number; unknown: number }
+  sources: { kiosk: number; web_miniapp: number }
+  gender: { female: number; male: number; undisclosed: number }
+  age: { under_18: number; '18_39': number; '40_59': number; '60_plus': number; unknown: number }
+  daily: Array<{ date: string; users: number; screenings: number }>
+  kiosk_devices: Array<{
+    id: string
+    device_code: string
+    display_name: string
+    location_label: string | null
+    status: string
+    last_seen_at: string | null
+    app_version: string | null
+  }>
+  recent_sessions: Array<{
+    session_id: string
+    display_name: string
+    source: 'kiosk' | 'web_miniapp'
+    overall: string | null
+    finished_at: string | null
+  }>
+}
+
+export async function staffLogin(
+  username: string,
+  password: string,
+): Promise<{
+  access_token: string
+  user: User
+  default_profile_id: string
+}> {
+  const data = await request<{
+    access_token: string
+    user: User
+    default_profile_id: string
+  }>('/api/auth/staff-login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+  setAuthToken(data.access_token)
+  return data
+}
+
+export async function getAdminOverview(days = 30): Promise<AdminOverview> {
+  return request<AdminOverview>(`/api/admin/overview?days=${days}`)
+}
+
+export type AdminAssistantTopic = 'overview' | 'trend' | 'risk' | 'demographics' | 'devices'
+
+export async function askAdminAssistant(topic: AdminAssistantTopic, days: number): Promise<{ answer: string; source: 'ai_aggregate' | 'local_aggregate' }> {
+  return request('/api/admin/assistant', {
+    method: 'POST',
+    body: JSON.stringify({ topic, days }),
   })
 }

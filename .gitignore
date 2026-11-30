@@ -11,13 +11,25 @@ __pycache__/
 venv/
 .pytest_cache/
 *.db
+*.db-*
+*.db.bak
 *.sqlite3
+*.sqlite3-*
 
 # Node / Web
 node_modules/
 web/dist/
+web/dist-ssr/
+**/dist/
+*.tsbuildinfo
 web/.vite/
 *.log
+
+# Local infrastructure credentials and operator notes
+*.pem
+Bot_sayt_server/
+Qurilma server/
+parol prilojeniye
 
 # ML / Data
 ml/data/raw/

@@ -73,17 +73,28 @@ def generate_session_pdf(
         pdf.set_x(pdf.l_margin)
         pdf.multi_cell(pdf.epw, h, txt(text_val), fill=fill)
 
-    # Header
+    # Header with crisp white logo badge + brand title
     pdf.set_fill_color(15, 118, 110)
-    pdf.rect(0, 0, 210, 28, style="F")
+    pdf.rect(0, 0, 210, 30, style="F")
+    logo_path = Path(__file__).resolve().parent.parent / "data" / "logo.png"
+    text_x = 14
+    if logo_path.exists():
+        pdf.set_fill_color(255, 255, 255)
+        pdf.rect(14, 5, 20, 20, style="F")
+        try:
+            pdf.image(str(logo_path), x=15.5, y=6.5, w=17, h=17)
+            text_x = 38
+        except Exception:
+            text_x = 14
+
     pdf.set_text_color(255, 255, 255)
     pdf.set_font(font_family, "B", 17)
-    pdf.set_xy(14, 7)
-    pdf.cell(pdf.epw, 8, txt("Okulist AI — ko'rish skrining hisoboti"))
+    pdf.set_xy(text_x, 7)
+    pdf.cell(pdf.epw - (text_x - 14), 8, txt("Okulist AI — ko'rish skrining hisoboti"))
     pdf.set_font(font_family, "", 9)
-    pdf.set_xy(14, 16)
+    pdf.set_xy(text_x, 17)
     pdf.cell(
-        pdf.epw,
+        pdf.epw - (text_x - 14),
         6,
         txt(
             f"Hisobot ID: {session_id[:8]}  |  Sana: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
@@ -91,7 +102,7 @@ def generate_session_pdf(
     )
 
     pdf.set_text_color(15, 31, 34)
-    pdf.set_xy(pdf.l_margin, 34)
+    pdf.set_xy(pdf.l_margin, 36)
 
     # Disclaimer banner
     pdf.set_fill_color(254, 243, 199)
@@ -139,6 +150,16 @@ def generate_session_pdf(
     pdf.set_font(font_family, "", 10)
     para(6, evaluation.get("summary_text", ""))
     pdf.ln(3)
+
+    # AI analysis box (based on tested letters & color plates)
+    ai_text = str(evaluation.get("ai_explanation") or "").strip()
+    if ai_text:
+        pdf.set_fill_color(236, 253, 245)
+        pdf.set_font(font_family, "B", 10.5)
+        line_cell(6.5, "AI Tahlil (Harf va Rang Natijalari Bo'yicha)")
+        pdf.set_font(font_family, "", 9.5)
+        para(5.5, ai_text, fill=True)
+        pdf.ln(3)
 
     # Eye metrics
     eye_metrics = evaluation.get("eye_metrics") or {}

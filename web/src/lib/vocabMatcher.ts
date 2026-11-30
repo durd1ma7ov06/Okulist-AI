@@ -41,17 +41,17 @@ const VOCAB_SYNONYMS: Record<VocabType, Record<string, string[]>> = {
     unknown: ['bilmayman', "ko'rmayman", 'korolmayman', 'ne vizhu'],
   },
   letters: {
-    A: ['a', 'aa', 'ah', 'ey', 'а', 'аа', 'ах'],
-    O: ['o', 'oo', 'oh', 'ou', 'о', 'оо', '0'],
-    U: ['u', 'uu', 'ooh', 'у', 'ю'],
-    K: ['k', 'ka', 'kay', 'car', 'ok', 'okay', 'ка', 'кей', 'к', 'окей'],
-    L: ['l', 'el', 'ell', 'al', 'эл', 'эль', 'л'],
-    T: ['t', 'te', 'tea', 'tay', 'ti', 'tee', 'т', 'тэ', 'те', 'ти', 'ты'],
-    Z: ['z', 'zet', 'zed', 'ze', 'zi', 'з', 'зет', 'зэт', 'зе'],
-    R: ['r', 'er', 'air', 'are', 'ar', 'err', 'р', 'эр', 'ар', 'ир'],
-    N: ['n', 'en', 'end', 'enn', 'н', 'эн', 'ен'],
-    D: ['d', 'de', 'dee', 'day', 'di', 'д', 'дэ', 'де', 'ди'],
-    unknown: ['bilmayman', "ko'rmadim", 'kormadim', "ko'rmayman", 'korolmayman', 'ne vizhu', 'keyingi', 'skip'],
+    A: ['a', 'aa', 'aaa', 'ah', 'ey', 'ay', 'а', 'аа', 'ах'],
+    O: ['o', 'oo', 'ooo', 'oh', 'ou', 'aw', 'о', 'оо', 'оу', '0'],
+    U: ['u', 'uu', 'uuu', 'ooh', 'you', 'yu', 'у', 'уу', 'ю'],
+    K: ['k', 'kk', 'ka', 'kaa', 'kay', 'ke', 'key', 'ка', 'кей', 'к'],
+    L: ['l', 'll', 'el', 'ell', 'al', 'эл', 'эль', 'ел', 'ель', 'л'],
+    T: ['t', 'tt', 'te', 'tea', 'tay', 'ti', 'tee', 'ta', 'т', 'тэ', 'те', 'ти', 'ты', 'та'],
+    Z: ['z', 'zz', 'zet', 'zed', 'ze', 'zee', 'zi', 'za', 'з', 'зет', 'зэт', 'зе', 'зэ', 'зи'],
+    R: ['r', 'rr', 'er', 'err', 'ar', 'р', 'эр', 'ар', 'ир', 'ер'],
+    N: ['n', 'nn', 'en', 'enn', 'ne', 'н', 'эн', 'ен'],
+    D: ['d', 'dd', 'de', 'dee', 'di', 'da', 'д', 'дэ', 'де', 'ди', 'да'],
+    unknown: ['bilmayman', "ko'rmadim", 'kormadim', "ko'rmayman", 'korolmayman', 'ne vizhu', 'ne znayu', 'keyingi', 'skip'],
   },
 }
 
@@ -116,39 +116,33 @@ export function matchVocab(
     return unk ? { label: 'unknown', confidence: 0.88 } : { label: null, confidence: 0 }
   }
 
-  const cleanedPhrase = tokens.join(' ')
-  const candidates = [cleanedPhrase, ...tokens.slice().reverse()]
-
-  for (const cand of candidates) {
-    for (const [label, syns] of Object.entries(vocab)) {
-      if (syns.some((syn) => cand === normalizeText(syn))) {
-        return { label, confidence: 0.96 }
-      }
-    }
+  const phrase = tokens.join(' ')
+  const findUnique = (predicate: (syn: string) => boolean) => {
+    const labels = Object.entries(vocab)
+      .filter(([, syns]) => syns.some(predicate))
+      .map(([label]) => label)
+    return labels.length === 1 ? labels[0] : null
   }
 
-  for (const cand of candidates) {
-    const pk = phoneticKey(cand)
-    if (!pk) continue
-    for (const [label, syns] of Object.entries(vocab)) {
-      if (syns.some((syn) => pk === phoneticKey(normalizeText(syn)))) {
-        return { label, confidence: 0.88 }
-      }
-    }
-  }
+  const exact = findUnique((syn) => phrase === normalizeText(syn))
+  if (exact) return { label: exact, confidence: 0.96 }
 
-  for (const cand of candidates) {
-    if (cand.length < 2) continue
-    for (const [label, syns] of Object.entries(vocab)) {
-      if (
-        syns.some((syn) => {
-          const ns = normalizeText(syn)
-          return ns.length >= 2 && levenshtein(cand, ns) <= 1
-        })
-      ) {
-        return { label, confidence: 0.78 }
-      }
-    }
+  // A sentence containing several content words is ambiguous. Never select
+  // the last token and grade it as the patient's answer.
+  if (tokens.length !== 1) return { label: null, confidence: 0 }
+
+  const key = phoneticKey(phrase)
+  const phonetic = findUnique((syn) => key === phoneticKey(normalizeText(syn)))
+  if (phonetic) return { label: phonetic, confidence: 0.88 }
+
+  // One-edit matching on short letter names (e.g. "ka", "el") produces
+  // collisions; reserve it for longer words with one unambiguous match.
+  if (phrase.length >= 4) {
+    const fuzzy = findUnique((syn) => {
+      const normalized = normalizeText(syn)
+      return normalized.length >= 4 && levenshtein(phrase, normalized) <= 1
+    })
+    if (fuzzy) return { label: fuzzy, confidence: 0.78 }
   }
 
   return { label: null, confidence: 0 }

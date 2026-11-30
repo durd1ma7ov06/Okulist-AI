@@ -25,6 +25,14 @@ describe('optotype calibration & sizing math', () => {
     expect(calcOptotypeHeightMm(1.0, 1000)).toBeCloseTo(14.544, 2)
   })
 
+  it('scales phone letters for an approximately 60 cm viewing distance', () => {
+    expect(calcOptotypeHeightMm(0.0, 600)).toBeCloseTo(0.873, 2)
+    expect(calcOptotypeHeightPx(0.8, 600, 6.2)).toBeCloseTo(34.15, 0)
+    expect(calcOptotypeHeightPx(0.8, 600, 6.2)).toBeLessThan(
+      calcOptotypeHeightPx(0.8, 1000, 6.2),
+    )
+  })
+
   it('converts mm to CSS px and flags < 4 px as unusable', () => {
     const px = calcOptotypeHeightPx(0.0, 1000, 2.5)
     expect(px).toBeCloseTo(3.636, 2)

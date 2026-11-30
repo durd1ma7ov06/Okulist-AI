@@ -118,6 +118,7 @@ def evaluate_session(
     emergency_flags: list[str] | None = None,
     session_kind: str = "combined",
     calibration_method: str | None = None,
+    force_incomplete: bool = False,
 ) -> EvaluationOutput:
     """Deterministically evaluate all results in a screening session (never returns green when empty)."""
     cfg = load_advice_config()
@@ -289,8 +290,22 @@ def evaluate_session(
                 bump("yellow")
                 cards.append(_build_card(rules_by_id["screen_fatigue_habit"], norm_lang))
 
-    if not any(c["id"] not in ("calibration_estimated_notice",) for c in cards):
+    if not force_incomplete and not any(c["id"] not in ("calibration_estimated_notice",) for c in cards):
         cards.insert(0, _build_card(rules_by_id["va_green"], norm_lang))
+
+    if force_incomplete:
+        session_status = "incomplete"
+        if overall in ("green", "yellow"):
+            overall = "incomplete"
+        cards.insert(0, {
+            "id": "kiosk_letters_incomplete",
+            "severity": "yellow",
+            "what_detected": _summary_for_overall("incomplete", norm_lang),
+            "what_it_could_mean": "Harf testi ikki ko‘z uchun to‘liq yakunlanmadi." if norm_lang != "ru" else "Проверка букв для обоих глаз завершена не полностью.",
+            "actions": ["Qulay sharoitda testni qayta bajaring yoki okulistga murojaat qiling."] if norm_lang != "ru" else ["Повторите проверку в удобных условиях или обратитесь к офтальмологу."],
+            "timeframe": "Qayta sinov" if norm_lang != "ru" else "Повторная проверка",
+            "specialist": "Oftalmolog",
+        })
 
     return EvaluationOutput(
         overall=overall,
@@ -298,7 +313,7 @@ def evaluate_session(
         rule_version=RULE_VERSION,
         clinical_review_status=clinical_review_status,
         disclaimer=disclaimer,
-        summary_text=_summary_for_overall(overall, norm_lang),
+        summary_text=_summary_for_overall("incomplete" if force_incomplete and overall != "red" else overall, norm_lang),
         cards=cards,
         eye_metrics=va_by_eye,
         doctor_review_required=bool(cfg["meta"].get("doctor_review_required", True)),

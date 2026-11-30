@@ -29,6 +29,11 @@ def test_normalize_and_match_letters():
     assert match_vocab("air", "letters").label == "R"
     assert match_vocab("day", "letters").label == "D"
     assert match_vocab("bilmayman", "letters").label == "unknown"
+    assert match_vocab("ko'rinmayapti", "letters").label == "unknown"
+    assert match_vocab("Ko‘rinmayapti!", "letters").label == "unknown"
+    assert match_vocab("te", "letters").label == "T"
+    assert match_vocab("de", "letters").label == "D"
+    assert match_vocab("da", "letters").label == "D"
     # Whisper silence hallucinations must be rejected
     assert match_vocab("Thank you.", "letters").label is None
     assert match_vocab("Thanks for watching!", "letters").label is None

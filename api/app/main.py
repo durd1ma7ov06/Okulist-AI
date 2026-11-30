@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 import csv
 from datetime import datetime, timedelta, timezone
+import hmac
 import io
 import re
 import secrets
@@ -28,6 +29,7 @@ from app.models import (
     ClinicalReview,
     Consent,
     DoctorAccount,
+    EmailOtpChallenge,
     EyeExerciseLog,
     LinkToken,
     Location,
@@ -43,10 +45,14 @@ from app.models import (
     VoiceTrial,
 )
 from app.routers_care import router as care_router
+from app.routers_kiosk import router as kiosk_router
+from app.services.kiosk import ensure_seed_kiosk, upsert_session_test_result
 from app.schemas import (
     AuthTelegramRequest,
     AuthTelegramResponse,
     DemoSeedOut,
+    EmailOtpRequest,
+    EmailOtpVerifyRequest,
     ExerciseCompleteRequest,
     ExerciseLogOut,
     ExerciseSummaryOut,
@@ -62,6 +68,9 @@ from app.schemas import (
     OtpRequestResponse,
     OtpVerifyRequest,
     PartnerOut,
+    PasswordChangeRequest,
+    PasswordLoginRequest,
+    PasswordResetRequest,
     ProfileCreateRequest,
     ProfileOut,
     ReferralConfirmByCodeRequest,
@@ -82,12 +91,14 @@ from app.security import (
     get_verified_doctor_for_user,
     has_active_consent,
     hash_one_time_code,
+    hash_password,
     record_access_audit,
     require_user_role,
     verify_one_time_code,
+    verify_password,
 )
 from app.services.ai_advisor import generate_ai_screening_summary
-from app.services.catalog import ensure_seed_exercises, ensure_seed_locations
+from app.services.catalog import ensure_seed_default_reviewer, ensure_seed_exercises, ensure_seed_locations
 from app.services.ecosystem import (
     compute_funnel_analytics,
     compute_org_analytics,
@@ -110,6 +121,8 @@ async def lifespan(_: FastAPI):
         await ensure_seed_partners(db)
         await ensure_seed_locations(db)
         await ensure_seed_exercises(db)
+        await ensure_seed_kiosk(db)
+        await ensure_seed_default_reviewer(db)
     try:
         await run_in_threadpool(preload_whisper_model)
     except Exception:
@@ -128,11 +141,22 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_origin_regex=r"^https?://([a-z0-9-]+\.)?(ursu\.uz|sslip\.io)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 app.include_router(care_router)
+app.include_router(kiosk_router)
+
+
+from app.services.emailer import (
+    is_smtp_configured,
+    send_otp_email,
+    send_password_changed_email,
+    send_screening_result_email,
+    send_telegram_linked_email,
+)
 
 
 def _user_out(user: User) -> UserOut:
@@ -142,6 +166,9 @@ def _user_out(user: User) -> UserOut:
         telegram_username=user.telegram_username,
         phone=user.phone,
         phone_verified=user.phone_verified_at is not None,
+        email=user.email,
+        email_verified=user.email_verified_at is not None,
+        has_password=bool(user.password_hash),
         telegram_linked=bool(user.telegram_id and user.telegram_id > 0 and user.telegram_id != 999000111),
         role=user.role,
         partner_id=user.partner_id,
@@ -150,6 +177,13 @@ def _user_out(user: User) -> UserOut:
         voice_train_consent=user.voice_train_consent,
         large_font=user.large_font,
     )
+
+
+_EMAIL_RE = re.compile(r"^[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}$", re.IGNORECASE)
+
+
+def _normalize_email(raw: str) -> str:
+    return raw.strip().lower()
 
 
 def _normalize_phone(raw: str) -> str:
@@ -174,6 +208,7 @@ async def _build_profile_out(p: Profile, db: AsyncSession) -> ProfileOut:
         display_name=p.display_name,
         birth_year=p.birth_year,
         uses_glasses=p.uses_glasses,
+        gender=p.gender,
         region_id=p.region_id,
         district_id=p.district_id,
         mahalla_id=p.mahalla_id,
@@ -443,6 +478,7 @@ async def verify_phone_otp(
             telegram_id=None,
             phone=norm_phone,
             phone_verified_at=now,
+            password_hash=hash_password(body.password) if body.password else None,
             lang=body.lang,
             consent_at=now if body.consent_accepted else None,
         )
@@ -450,6 +486,8 @@ async def verify_phone_otp(
         await db.flush()
     else:
         user.phone_verified_at = now
+        if body.password:
+            user.password_hash = hash_password(body.password)
 
     prof = (
         await db.execute(select(Profile).where(Profile.user_id == user.id).order_by(Profile.created_at.asc()))
@@ -491,6 +529,288 @@ async def verify_phone_otp(
         user=_user_out(user),
         default_profile_id=prof.id,
     )
+
+
+@app.post("/api/auth/email-otp/request", response_model=OtpRequestResponse)
+async def request_email_otp(
+    body: EmailOtpRequest,
+    db: AsyncSession = Depends(get_db),
+    cfg: Settings = Depends(get_settings),
+) -> OtpRequestResponse:
+    """Issue a hashed, rate-limited 6-digit OTP code via Google Gmail SMTP."""
+    norm_email = _normalize_email(body.email)
+    if not _EMAIL_RE.match(norm_email):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email manzili noto'g'ri (masalan: ism@gmail.com)",
+        )
+    check_rate_limit(f"email_otp_req:{norm_email}", max_requests=4, window_seconds=300)
+
+    raw_code = f"{secrets.randbelow(900000) + 100000}"
+    ttl_sec = cfg.otp_expire_minutes * 60
+    db.add(
+        EmailOtpChallenge(
+            email=norm_email,
+            code_hash=hash_one_time_code(raw_code, cfg),
+            expires_at=datetime.now(timezone.utc) + timedelta(seconds=ttl_sec),
+        )
+    )
+    await db.commit()
+
+    sent = await send_otp_email(norm_email, raw_code, cfg.otp_expire_minutes, lang=body.lang)
+    if not sent and cfg.environment == "production" and is_smtp_configured():
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Gmailga kod yuborishda xatolik yuz berdi. Birozdan so'ng qayta urinib ko'ring.",
+        )
+
+    return OtpRequestResponse(
+        status="sent",
+        expires_in_seconds=ttl_sec,
+        delivery_channel="gmail_smtp" if sent else "dev_preview",
+        dev_preview_code=raw_code if (not sent and cfg.allow_dev_auth and cfg.environment != "production") else None,
+    )
+
+
+@app.post("/api/auth/email-otp/verify", response_model=AuthTelegramResponse)
+async def verify_email_otp(
+    body: EmailOtpVerifyRequest,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+    cfg: Settings = Depends(get_settings),
+) -> AuthTelegramResponse:
+    """Verify Gmail OTP code: either log in by email OR bind email to active Telegram user."""
+    norm_email = _normalize_email(body.email)
+    if not _EMAIL_RE.match(norm_email):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email manzili noto'g'ri")
+    check_rate_limit(f"email_otp_verify:{norm_email}", max_requests=10, window_seconds=300)
+
+    challenge = (
+        await db.execute(
+            select(EmailOtpChallenge)
+            .where(EmailOtpChallenge.email == norm_email, EmailOtpChallenge.used_at.is_(None))
+            .order_by(EmailOtpChallenge.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if not challenge:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Faol email tasdiqlash kodi topilmadi")
+
+    exp = challenge.expires_at if challenge.expires_at.tzinfo else challenge.expires_at.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    if exp < now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tasdiqlash kodi muddati tugagan")
+    if challenge.attempts >= challenge.max_attempts:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Juda ko'p noto'g'ri urinish — yangi kod so'rang",
+        )
+    if not verify_one_time_code(body.code, challenge.code_hash, cfg):
+        challenge.attempts += 1
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tasdiqlash kodi noto'g'ri")
+
+    challenge.used_at = now
+
+    # Check if caller is already signed in (e.g. Telegram Mini App user binding their Gmail)
+    caller_user: User | None = None
+    if credentials and credentials.scheme.lower() == "bearer":
+        try:
+            payload = decode_access_token(credentials.credentials, cfg)
+            cid = payload.get("sub")
+            if cid:
+                caller_user = (await db.execute(select(User).where(User.id == cid))).scalar_one_or_none()
+        except HTTPException:
+            caller_user = None
+
+    email_user = (await db.execute(select(User).where(User.email == norm_email))).scalar_one_or_none()
+    if caller_user and caller_user.telegram_id and caller_user.telegram_id > 0 and email_user is None:
+        caller_user.email = norm_email
+        caller_user.email_verified_at = now
+        if body.password and not caller_user.password_hash:
+            caller_user.password_hash = hash_password(body.password)
+        user = caller_user
+    elif caller_user and email_user and caller_user.id == email_user.id:
+        user = caller_user
+        user.email_verified_at = now
+        if body.password:
+            user.password_hash = hash_password(body.password)
+    elif email_user:
+        user = email_user
+        user.email_verified_at = now
+        if body.password:
+            user.password_hash = hash_password(body.password)
+    else:
+        user = User(
+            telegram_id=None,
+            email=norm_email,
+            email_verified_at=now,
+            password_hash=hash_password(body.password) if body.password else None,
+            lang=body.lang,
+            consent_at=now if body.consent_accepted else None,
+        )
+        db.add(user)
+        await db.flush()
+
+    prof = (
+        await db.execute(select(Profile).where(Profile.user_id == user.id).order_by(Profile.created_at.asc()))
+    ).scalars().first()
+    is_minor = (now.year - body.birth_year) < 18 if body.birth_year else False
+    if not prof:
+        prof = Profile(
+            user_id=user.id,
+            display_name=body.full_name.strip() if body.full_name else norm_email.split("@", 1)[0],
+            birth_year=body.birth_year,
+            is_minor=is_minor,
+        )
+        db.add(prof)
+        await db.flush()
+    else:
+        if body.full_name and body.full_name.strip() and (not prof.display_name or prof.display_name == "Foydalanuvchi"):
+            prof.display_name = body.full_name.strip()
+        if body.birth_year is not None and prof.birth_year is None:
+            prof.birth_year = body.birth_year
+            prof.is_minor = is_minor
+
+    if body.consent_accepted and not await has_active_consent(db, prof.id, "screening"):
+        db.add(
+            Consent(
+                profile_id=prof.id,
+                granted_by_user_id=user.id,
+                consent_type="screening",
+                version="1.0",
+                scope="vision_and_color_screening",
+            )
+        )
+
+    await db.commit()
+    await db.refresh(user)
+    await db.refresh(prof)
+    if user.telegram_id and user.telegram_id > 0 and user.email:
+        tg_lbl = f"@{user.telegram_username}" if user.telegram_username else f"ID {user.telegram_id}"
+        await send_telegram_linked_email(user.email, tg_lbl, lang=user.lang)
+
+    token = create_access_token(user.id, user.telegram_id, cfg)
+    return AuthTelegramResponse(
+        access_token=token,
+        user=_user_out(user),
+        default_profile_id=prof.id,
+    )
+
+
+@app.post("/api/auth/password-login", response_model=AuthTelegramResponse)
+async def login_with_password(
+    body: PasswordLoginRequest,
+    db: AsyncSession = Depends(get_db),
+    cfg: Settings = Depends(get_settings),
+) -> AuthTelegramResponse:
+    """Sign in with verified Email/Phone + password (or Tekshiruvchi staff credentials)."""
+    ident = body.identifier.strip()
+    check_rate_limit(f"pw_login:{ident.lower()}", max_requests=15, window_seconds=300)
+
+    if ident.lower() == cfg.staff_login_username.strip().lower():
+        if hmac.compare_digest(body.password.encode("utf-8"), cfg.staff_login_password.encode("utf-8")):
+            user, prof, _ = await ensure_seed_default_reviewer(db)
+            token = create_access_token(user.id, user.telegram_id, cfg)
+            return AuthTelegramResponse(access_token=token, user=_user_out(user), default_profile_id=prof.id)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Login yoki parol noto'g'ri")
+
+    user: User | None = None
+    if "@" in ident:
+        user = (await db.execute(select(User).where(User.email == _normalize_email(ident)))).scalar_one_or_none()
+    else:
+        norm_p = _normalize_phone(ident)
+        if norm_p:
+            user = (await db.execute(select(User).where(User.phone == norm_p))).scalar_one_or_none()
+
+    if not user or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Email/telefon yoki parol noto'g'ri")
+
+    prof = (
+        await db.execute(select(Profile).where(Profile.user_id == user.id).order_by(Profile.created_at.asc()))
+    ).scalars().first()
+    if not prof:
+        prof = Profile(user_id=user.id, display_name="Foydalanuvchi", is_minor=False)
+        db.add(prof)
+        await db.commit()
+        await db.refresh(prof)
+
+    token = create_access_token(user.id, user.telegram_id, cfg)
+    return AuthTelegramResponse(access_token=token, user=_user_out(user), default_profile_id=prof.id)
+
+
+@app.post("/api/auth/password/change", response_model=dict)
+async def change_password(
+    body: PasswordChangeRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, object]:
+    """Set a first password or change existing password cleanly."""
+    if user.password_hash:
+        if not body.current_password or not verify_password(body.current_password, user.password_hash):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Joriy parol noto'g'ri")
+    user.password_hash = hash_password(body.new_password)
+    await db.commit()
+    if user.email:
+        await send_password_changed_email(user.email, lang=user.lang)
+    return {"status": "changed", "has_password": True}
+
+
+@app.post("/api/auth/password/reset", response_model=AuthTelegramResponse)
+async def reset_password_via_email(
+    body: PasswordResetRequest,
+    db: AsyncSession = Depends(get_db),
+    cfg: Settings = Depends(get_settings),
+) -> AuthTelegramResponse:
+    """Reset forgotten password using Gmail 6-digit OTP verification."""
+    norm_email = _normalize_email(body.email)
+    check_rate_limit(f"pw_reset:{norm_email}", max_requests=10, window_seconds=300)
+
+    challenge = (
+        await db.execute(
+            select(EmailOtpChallenge)
+            .where(EmailOtpChallenge.email == norm_email, EmailOtpChallenge.used_at.is_(None))
+            .order_by(EmailOtpChallenge.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if not challenge:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Faol email kodi topilmadi")
+
+    exp = challenge.expires_at if challenge.expires_at.tzinfo else challenge.expires_at.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    if exp < now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tasdiqlash kodi muddati tugagan")
+    if challenge.attempts >= challenge.max_attempts:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Juda ko'p urinish — yangi kod so'rang")
+    if not verify_one_time_code(body.code, challenge.code_hash, cfg):
+        challenge.attempts += 1
+        await db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Tasdiqlash kodi noto'g'ri")
+
+    user = (await db.execute(select(User).where(User.email == norm_email))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ushbu email bilan hisob topilmadi")
+
+    challenge.used_at = now
+    user.password_hash = hash_password(body.new_password)
+    user.email_verified_at = user.email_verified_at or now
+    await db.commit()
+    await db.refresh(user)
+    if user.email:
+        await send_password_changed_email(user.email, lang=user.lang)
+
+    prof = (
+        await db.execute(select(Profile).where(Profile.user_id == user.id).order_by(Profile.created_at.asc()))
+    ).scalars().first()
+    if not prof:
+        prof = Profile(user_id=user.id, display_name=norm_email.split("@", 1)[0], is_minor=False)
+        db.add(prof)
+        await db.commit()
+        await db.refresh(prof)
+
+    token = create_access_token(user.id, user.telegram_id, cfg)
+    return AuthTelegramResponse(access_token=token, user=_user_out(user), default_profile_id=prof.id)
 
 
 @app.post("/api/auth/link-code", response_model=AuthTelegramResponse)
@@ -568,6 +888,16 @@ async def auth_by_link_code(
                     await db.flush()
                     tg_user.phone = phone_val
                     tg_user.phone_verified_at = ver_val
+                if cur_user.email and cur_user.email_verified_at and not tg_user.email:
+                    email_val = cur_user.email
+                    email_ver = cur_user.email_verified_at
+                    cur_user.email = None
+                    cur_user.email_verified_at = None
+                    await db.flush()
+                    tg_user.email = email_val
+                    tg_user.email_verified_at = email_ver
+                if cur_user.password_hash and not tg_user.password_hash:
+                    tg_user.password_hash = cur_user.password_hash
                 cur_profs = (
                     await db.execute(select(Profile).where(Profile.user_id == cur_user.id))
                 ).scalars().all()
@@ -594,6 +924,10 @@ async def auth_by_link_code(
     await db.commit()
     await db.refresh(tg_user)
     await db.refresh(tg_prof)
+
+    if tg_user.email:
+        tg_lbl = f"@{tg_user.telegram_username}" if tg_user.telegram_username else f"ID {tg_user.telegram_id}"
+        await send_telegram_linked_email(tg_user.email, tg_lbl, lang=tg_user.lang)
 
     token = create_access_token(tg_user.id, tg_user.telegram_id, cfg)
     return AuthTelegramResponse(
@@ -735,9 +1069,9 @@ async def _validate_and_apply_location(
         return
 
     if dist_id and not reg_id:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="region_id majburiy")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="region_id majburiy")
     if mah_id and not dist_id:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="district_id majburiy")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="district_id majburiy")
 
     if reg_id:
         r = (
@@ -746,7 +1080,7 @@ async def _validate_and_apply_location(
             )
         ).scalar_one_or_none()
         if not r:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Viloyat topilmadi")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Viloyat topilmadi")
     if dist_id:
         d = (
             await db.execute(
@@ -759,7 +1093,7 @@ async def _validate_and_apply_location(
             )
         ).scalar_one_or_none()
         if not d:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Tuman tanlangan viloyatga tegishli emas")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Tuman tanlangan viloyatga tegishli emas")
     if mah_id:
         m = (
             await db.execute(
@@ -772,7 +1106,7 @@ async def _validate_and_apply_location(
             )
         ).scalar_one_or_none()
         if not m:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Mahalla tanlangan tumanga tegishli emas")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Mahalla tanlangan tumanga tegishli emas")
 
     prof.region_id = reg_id
     prof.district_id = dist_id
@@ -788,13 +1122,14 @@ async def create_profile(
 ) -> ProfileOut:
     now_year = datetime.now(timezone.utc).year
     if body.birth_year is not None and body.birth_year > now_year:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Tug'ilgan yil kelajakda bo'lishi mumkin emas")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Tug'ilgan yil kelajakda bo'lishi mumkin emas")
     is_minor = (now_year - body.birth_year) < 18 if body.birth_year else False
     profile = Profile(
         user_id=user.id,
         display_name=body.display_name,
         birth_year=body.birth_year,
         uses_glasses=body.uses_glasses,
+        gender=body.gender,
         is_minor=is_minor,
         guardian_user_id=user.id if is_minor else None,
         guardian_name=body.guardian_name,
@@ -827,7 +1162,7 @@ async def update_profile(
     profile = await _get_owned_profile(profile_id, user, db)
     now_year = datetime.now(timezone.utc).year
     if body.birth_year is not None and body.birth_year > now_year:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Tug'ilgan yil kelajakda bo'lishi mumkin emas")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Tug'ilgan yil kelajakda bo'lishi mumkin emas")
 
     if body.display_name is not None:
         profile.display_name = body.display_name
@@ -838,6 +1173,8 @@ async def update_profile(
             profile.guardian_user_id = user.id
     if body.uses_glasses is not None:
         profile.uses_glasses = body.uses_glasses
+    if body.gender is not None:
+        profile.gender = body.gender
     if body.guardian_name is not None:
         profile.guardian_name = body.guardian_name
 
@@ -943,53 +1280,15 @@ async def save_test_result(
     db: AsyncSession = Depends(get_db),
 ) -> TestResultOut:
     sess, _ = await _get_owned_session(session_id, user, db)
-
-    score = dict(body.score or {})
-    severity: str | None = None
-    if body.test_code in ("va", "va_letters") and "logmar" in score and score["logmar"] is not None:
-        logmar = float(score["logmar"])
-        score["logmar"] = round(logmar, 2)
-        score["decimal"] = logmar_to_decimal(logmar)
-        score["snellen"] = logmar_to_snellen(logmar)
-        severity = classify_va_eye(logmar)
-    elif body.test_code == "amsler":
-        severity = "red" if body.payload.get("has_anomaly") else "green"
-    elif body.test_code == "astig":
-        severity = "yellow" if body.payload.get("unequal_lines") else "green"
-    elif body.test_code == "color":
-        control_ok = body.payload.get("controlPassed", True)
-        err = int(score.get("errors", body.payload.get("errors", 0)))
-        severity = "invalid" if not control_ok else ("yellow" if err >= 2 else "green")
-    elif body.test_code == "near":
-        severity = "yellow" if body.payload.get("difficulty") else "green"
-
-    existing_res = await db.execute(
-        select(TestResult).where(
-            TestResult.session_id == sess.id,
-            TestResult.test_code == body.test_code,
-            TestResult.eye == body.eye,
-        )
+    record = await upsert_session_test_result(
+        db=db,
+        sess=sess,
+        test_code=body.test_code,
+        eye=body.eye,
+        distance_mm=body.distance_mm,
+        payload=body.payload,
+        raw_score=body.score,
     )
-    record = existing_res.scalar_one_or_none()
-    if record:
-        record.distance_mm = body.distance_mm or sess.distance_mm
-        record.payload = body.payload
-        record.score = score
-        record.severity = severity
-    else:
-        record = TestResult(
-            session_id=sess.id,
-            test_code=body.test_code,
-            eye=body.eye,
-            distance_mm=body.distance_mm or sess.distance_mm,
-            payload=body.payload,
-            score=score,
-            severity=severity,
-        )
-        db.add(record)
-
-    await db.commit()
-    await db.refresh(record)
     return TestResultOut(
         id=record.id,
         session_id=record.session_id,
@@ -1062,6 +1361,40 @@ async def finish_session(
         lang=user.lang,
         allow_external_ai=allow_external,
     )
+
+    if not already_finished and evaluation.status == "completed" and user.email:
+        try:
+            from app.services.pdf_report import generate_session_pdf
+
+            pdf_bytes = generate_session_pdf(
+                session_id=sess.id,
+                profile_name=profile.display_name or "Foydalanuvchi",
+                birth_year=profile.birth_year,
+                uses_glasses=profile.uses_glasses,
+                distance_mm=sess.distance_mm,
+                input_mode=sess.input_mode,
+                evaluation={
+                    "overall": evaluation.overall,
+                    "disclaimer": evaluation.disclaimer,
+                    "summary_text": evaluation.summary_text,
+                    "ai_explanation": ai_explanation,
+                    "eye_metrics": evaluation.eye_metrics,
+                    "cards": evaluation.cards,
+                },
+                results_list=results_list,
+            )
+            await send_screening_result_email(
+                to_email=user.email,
+                patient_name=profile.display_name or "Foydalanuvchi",
+                overall=evaluation.overall,
+                summary_text=evaluation.summary_text,
+                pdf_bytes=pdf_bytes,
+                pdf_filename=f"okulist_ai_hisobot_{sess.id[:8]}.pdf",
+                source_label="Okulist AI",
+                lang=user.lang,
+            )
+        except Exception:
+            pass
 
     return SessionEvaluationOut(
         session_id=sess.id,

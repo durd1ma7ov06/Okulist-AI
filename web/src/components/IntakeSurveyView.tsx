@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Mic, UserCheck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Mic, Smartphone, UserCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useVoiceCommand } from '../hooks/useVoiceCommand'
 import { playCue, playVoiceAnnouncement, stopVoiceAnnouncement } from '../lib/tts'
@@ -19,6 +19,7 @@ export interface IntakeSurveyResult {
 interface IntakeSurveyViewProps {
   lang: LangCode
   sessionKind: SessionKind
+  deviceKind: 'mobile' | 'tablet' | 'desktop'
   initialName?: string
   onSubmit: (data: IntakeSurveyResult) => void
   onBack: () => void
@@ -27,6 +28,7 @@ interface IntakeSurveyViewProps {
 export function IntakeSurveyView({
   lang,
   sessionKind,
+  deviceKind,
   initialName = '',
   onSubmit,
   onBack,
@@ -76,7 +78,7 @@ export function IntakeSurveyView({
     },
   })
 
-  const canProceed = fullName.trim().length >= 2
+  const canProceed = fullName.trim().length >= 2 && (sessionKind === 'color' || voice.micReady)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -115,6 +117,21 @@ export function IntakeSurveyView({
               : "Ism-familiya va ko'zga oid 5 ta savol"}
           </h2>
         </div>
+
+        {sessionKind !== 'color' && (
+          <div className="mb-4 flex items-start gap-3 rounded-2xl bg-[var(--mint-soft)] p-3.5">
+            <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-[var(--primary)]" />
+            <p className="text-sm leading-snug text-[var(--text)]">
+              {lang === 'ru'
+                ? deviceKind === 'mobile'
+                  ? 'Полностью вытяните руку. Держите телефон на уровне глаз примерно в 60 см и сохраняйте это расстояние при чтении букв.'
+                  : 'Перед тестом установите экран на заданном расстоянии и сохраняйте его при чтении букв.'
+                : deviceKind === 'mobile'
+                  ? 'Qo‘lingizni to‘liq cho‘zing. Telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting va harflarni o‘qishda shu masofani saqlang.'
+                  : 'Testdan oldin ekranni belgilangan masofaga qo‘ying va harflarni o‘qishda shu masofani saqlang.'}
+            </p>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_140px]">
           <label className="text-xs font-semibold">
@@ -354,6 +371,11 @@ export function IntakeSurveyView({
                 }
                 processingLabel={lang === 'ru' ? 'Распознавание...' : 'Aniqlanmoqda...'}
               />
+              {voice.micDenied && (
+                <button type="button" onClick={() => voice.requestPermission()} className="glass-sub min-h-[44px] rounded-xl px-4 text-sm font-bold">
+                  {lang === 'ru' ? 'Повторить запрос микрофона' : 'Mikrofonga qayta ruxsat so‘rash'}
+                </button>
+              )}
               {micTestedOk && (
                 <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ok)]">
                   <CheckCircle2 className="h-4 w-4" />
@@ -372,6 +394,11 @@ export function IntakeSurveyView({
           >
             {lang === 'ru' ? 'Перейти к тесту' : 'Testga o‘tish'}
           </button>
+          {sessionKind !== 'color' && !voice.micReady && (
+            <p className="text-center text-xs text-[var(--muted)]">
+              {lang === 'ru' ? 'Для теста букв сначала разрешите микрофон.' : 'Harf testidan oldin mikrofonga ruxsat bering.'}
+            </p>
+          )}
           <button
             type="button"
             onClick={() => {

@@ -17,9 +17,16 @@ describe('Uzbek/Russian closed-vocab matcher', () => {
     expect(matchVocab('zet', 'letters').label).toBe('Z')
     expect(matchVocab('er', 'letters').label).toBe('R')
     expect(matchVocab('tea', 'letters').label).toBe('T')
-    expect(matchVocab('day', 'letters').label).toBe('D')
+    expect(matchVocab('dee', 'letters').label).toBe('D')
     expect(matchVocab('bilmayman', 'letters').label).toBe('unknown')
     expect(matchVocab('Thank you.', 'letters').label).toBeNull()
+  })
+
+  it('does not grade ambiguous or unrelated speech as a letter', () => {
+    expect(matchVocab('ok', 'letters').label).toBeNull()
+    expect(matchVocab('day', 'letters').label).toBeNull()
+    expect(matchVocab('A D', 'letters').label).toBeNull()
+    expect(matchVocab('men A dedim', 'letters').label).toBeNull()
   })
 
   it('matches directions and digits', () => {

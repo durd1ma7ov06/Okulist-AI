@@ -1,9 +1,11 @@
+import { motion } from 'framer-motion'
 import {
   AlertCircle,
   Calendar,
   CheckCircle2,
   FileDown,
   Info,
+  List,
   MessageSquare,
   TrendingUp,
 } from 'lucide-react'
@@ -16,6 +18,7 @@ interface ResultsHistoryViewProps {
   lang: LangCode
   items: HistoryItem[]
   profileName: string
+  isDemo?: boolean
   onOpenChat: () => void
   onStartTest: () => void
 }
@@ -40,6 +43,7 @@ export function ResultsHistoryView({
   lang,
   items,
   profileName,
+  isDemo = false,
   onOpenChat,
   onStartTest,
 }: ResultsHistoryViewProps) {
@@ -98,28 +102,34 @@ export function ResultsHistoryView({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Header */}
+      {/* Header matching Handoff Image 1 Panel 3 & Image 4 Panel 3 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold">{isRu ? 'Результаты' : 'Natijalar'}</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">{isRu ? 'Результаты' : 'Natijalar'}</h1>
           <p className="text-xs text-[var(--muted)]">
             {profileName
               ? isRu
                 ? `Профиль: ${profileName} · История проверок`
-                : `Profil: ${profileName} · O'tkazilgan testlar tarixi`
+                : `Profil: ${profileName} · O'tkazilgan testlar natijalari`
               : isRu
-                ? 'Личная история проверок'
-                : "Shaxsiy nazorat uchun o'tkazilgan testlar tarixi"}
+                ? 'Результаты проведённых тестов'
+                : "O'tkazilgan testlar natijalari"}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenChat}
-          className="glass-panel inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 text-xs font-bold text-[var(--primary)]"
-        >
-          <MessageSquare className="h-3.5 w-3.5" />
-          {isRu ? 'AI / Чат с врачом' : 'AI / Shifokor bilan chat'}
-        </button>
+        <div className="hidden items-center gap-2 sm:flex">
+          <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-bold text-white shadow-xs">
+            <List className="h-3.5 w-3.5" />
+            {isRu ? 'Результаты тестов' : 'Test natijalari'}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenChat}
+            className="glass-panel inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold text-[var(--text)] hover:border-[var(--primary)]/40"
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-[var(--primary)]" />
+            {isRu ? 'AI / Чат с проверяющим' : 'AI / Tekshiruvchi bilan chat'}
+          </button>
+        </div>
       </div>
 
       {/* Real Trend Card (never fabricates rising charts if < 2 homogeneous points) */}
@@ -167,8 +177,24 @@ export function ResultsHistoryView({
                 const areaPath = `${linePath} L ${coords[coords.length - 1].x} 86 L ${coords[0].x} 86 Z`
                 return (
                   <>
-                    <path d={areaPath} fill="url(#trendFill)" />
-                    <path d={linePath} fill="none" stroke="var(--primary)" strokeWidth="2.5" strokeLinecap="round" />
+                    <motion.path
+                      d={areaPath}
+                      fill="url(#trendFill)"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ duration: 0.45, delay: 0.15 }}
+                    />
+                    <motion.path
+                      d={linePath}
+                      fill="none"
+                      stroke="var(--primary)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeDasharray="600"
+                      initial={{ strokeDashoffset: 600 }}
+                      animate={{ strokeDashoffset: 0 }}
+                      transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                    />
                     {coords.map((c) => (
                       <g key={c.id}>
                         <circle cx={c.x} cy={c.y} r="4.5" fill="#ffffff" stroke="var(--primary)" strokeWidth="2.5" />
@@ -192,14 +218,14 @@ export function ResultsHistoryView({
         </div>
       )}
 
-      {/* Sessions Table / Cards */}
-      <div className="glass-panel rounded-[22px] p-5">
-        <h2 className="mb-3 text-base font-bold">
+      {/* Sessions Table (Desktop) & Clean Row Cards (Mobile) */}
+      <div>
+        <h2 className="mb-3 text-base font-extrabold">
           {isRu ? 'История тестов' : 'Testlar tarixi'}
         </h2>
 
         {items.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--border)] p-6 text-center">
+          <div className="glass-panel rounded-[22px] p-6 text-center">
             <p className="text-sm font-medium text-[var(--muted)]">{t.historyEmpty}</p>
             <button
               type="button"
@@ -210,84 +236,145 @@ export function ResultsHistoryView({
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2.5">
-            {items.map((item) => {
-              const completed = !item.status || item.status === 'completed'
-              const statusText = !completed
-                ? isRu
-                  ? 'Не завершено'
-                  : 'Tugallanmagan'
-                : item.overall && item.overall in t.severityLabels
-                  ? t.severityLabels[item.overall as keyof typeof t.severityLabels]
-                  : item.overall || '-'
-              const dateStr = new Date(item.finished_at || item.started_at).toLocaleDateString(
-                isRu ? 'ru-RU' : 'uz-UZ',
-                { day: '2-digit', month: 'short', year: 'numeric' },
-              )
-              const kindStr = formatTestKindLabel(item.session_kind, isRu)
+          <>
+            {/* Desktop Table matching Handoff Image 4 Panel 3 */}
+            <div className="glass-panel hidden overflow-hidden rounded-[22px] md:block">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--bg)]/60 text-[11px] font-bold text-[var(--muted)]">
+                    <th className="px-5 py-3">{isRu ? 'Дата' : 'Sana'}</th>
+                    <th className="px-5 py-3">{isRu ? 'Тип теста' : 'Test turi'}</th>
+                    <th className="px-5 py-3">{isRu ? 'Результат' : 'Natija'}</th>
+                    <th className="px-5 py-3 text-right">{isRu ? 'Действия' : 'Amallar'}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {items.map((item) => {
+                    const completed = !item.status || item.status === 'completed'
+                    const statusText = !completed
+                      ? isRu ? 'Не завершено' : 'Tugallanmagan'
+                      : item.overall && item.overall in t.severityLabels
+                        ? t.severityLabels[item.overall as keyof typeof t.severityLabels]
+                        : item.overall || '-'
+                    const dateStr = new Date(item.finished_at || item.started_at).toLocaleDateString(
+                      isRu ? 'ru-RU' : 'uz-UZ',
+                      { day: '2-digit', month: 'short', year: 'numeric' },
+                    )
+                    const kindStr = formatTestKindLabel(item.session_kind, isRu)
+                    return (
+                      <tr key={item.id} className="hover:bg-[var(--bg)]/40">
+                        <td className="px-5 py-3.5 font-bold">
+                          <span className="inline-flex items-center gap-2">
+                            <Calendar className="h-4 w-4 text-[var(--muted)]" />
+                            {dateStr}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span className="font-semibold">{kindStr}</span>
+                          {(item.eye_metrics.OD || item.eye_metrics.OS) && (
+                            <span className="tabular-nums ml-2 text-[11px] text-[var(--muted)]">
+                              {item.eye_metrics.OD && `OD ${item.eye_metrics.OD.decimal.toFixed(2)}`}
+                              {item.eye_metrics.OD && item.eye_metrics.OS && ' · '}
+                              {item.eye_metrics.OS && `OS ${item.eye_metrics.OS.decimal.toFixed(2)}`}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-3.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
+                              completed && item.overall === 'green'
+                                ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                                : completed && item.overall === 'yellow'
+                                  ? 'bg-[var(--amber-soft)] text-[var(--warn)]'
+                                  : completed && (item.overall === 'red' || item.overall === 'emergency')
+                                    ? 'bg-red-500/12 text-[var(--bad)]'
+                                    : 'bg-black/5 text-[var(--muted)] dark:bg-white/10'
+                            }`}
+                          >
+                            {completed && <CheckCircle2 className="h-3.5 w-3.5" />}
+                            {statusText}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3.5 text-right">
+                          {completed && !isDemo && (
+                            <button
+                              type="button"
+                              disabled={downloadingId === item.id}
+                              onClick={() => handleDownload(item.id)}
+                              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-bold hover:border-[var(--primary)]/50 disabled:opacity-50"
+                            >
+                              <FileDown className="h-3.5 w-3.5 text-[var(--primary)]" />
+                              {downloadingId === item.id ? '...' : 'PDF'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-              return (
-                <div
-                  key={item.id}
-                  className="flex flex-col justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 sm:flex-row sm:items-center"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--mint-soft)] text-[var(--primary)]">
-                      <Calendar className="h-4 w-4" />
+            {/* Mobile Row Cards matching Handoff Image 1 Panel 3 */}
+            <div className="flex flex-col gap-2.5 md:hidden">
+              {items.map((item) => {
+                const completed = !item.status || item.status === 'completed'
+                const statusText = !completed
+                  ? isRu ? 'Не завершено' : 'Tugallanmagan'
+                  : item.overall && item.overall in t.severityLabels
+                    ? t.severityLabels[item.overall as keyof typeof t.severityLabels]
+                    : item.overall || '-'
+                const dateStr = new Date(item.finished_at || item.started_at).toLocaleDateString(
+                  isRu ? 'ru-RU' : 'uz-UZ',
+                  { day: '2-digit', month: 'short', year: 'numeric' },
+                )
+                const kindStr = formatTestKindLabel(item.session_kind, isRu)
+
+                return (
+                  <div
+                    key={item.id}
+                    className="glass-panel flex items-center justify-between gap-2.5 rounded-[18px] px-3.5 py-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Calendar className="h-4 w-4 shrink-0 text-[var(--primary)]" />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold">{dateStr}</p>
+                        <p className="truncate text-[11px] text-[var(--muted)]">{kindStr}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="text-sm font-bold">{dateStr}</p>
-                      <p className="text-xs text-[var(--muted)]">{kindStr}</p>
-                      {(item.eye_metrics.OD || item.eye_metrics.OS || item.color_summary) && (
-                        <p className="tabular-nums mt-0.5 text-[11px] text-[var(--muted)]">
-                          {item.eye_metrics.OD && `OD ${item.eye_metrics.OD.decimal.toFixed(2)}`}
-                          {item.eye_metrics.OD && item.eye_metrics.OS && ' · '}
-                          {item.eye_metrics.OS && `OS ${item.eye_metrics.OS.decimal.toFixed(2)}`}
-                          {item.color_summary &&
-                            ` · ${isRu ? 'Цвет. ош.' : 'Rang xato'}: ${item.color_summary.errors ?? 0}`}
-                        </p>
-                      )}
-                      {item.clinical_review && (
-                        <p className="mt-1 rounded-lg bg-[var(--mint-soft)] px-2.5 py-1 text-[11px] font-medium">
-                          <strong>{item.clinical_review.doctor_name}:</strong>{' '}
-                          {item.clinical_review.clinical_note}
-                        </p>
-                      )}
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
-                        completed && item.overall === 'green'
-                          ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
-                          : completed && item.overall === 'yellow'
-                            ? 'bg-[var(--amber-soft)] text-[var(--warn)]'
-                            : completed && (item.overall === 'red' || item.overall === 'emergency')
-                              ? 'bg-red-500/12 text-[var(--bad)]'
-                              : 'bg-black/5 text-[var(--muted)] dark:bg-white/10'
-                      }`}
-                    >
-                      {completed && <CheckCircle2 className="h-3.5 w-3.5" />}
-                      {statusText}
-                    </span>
-
-                    {completed && (
-                      <button
-                        type="button"
-                        disabled={downloadingId === item.id}
-                        onClick={() => handleDownload(item.id)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 text-xs font-bold hover:border-[var(--primary)]/50 disabled:opacity-50"
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          completed && item.overall === 'green'
+                            ? 'bg-[var(--mint-soft)] text-[var(--ok)]'
+                            : completed && item.overall === 'yellow'
+                              ? 'bg-[var(--amber-soft)] text-[var(--warn)]'
+                              : completed && (item.overall === 'red' || item.overall === 'emergency')
+                                ? 'bg-red-500/12 text-[var(--bad)]'
+                                : 'bg-black/5 text-[var(--muted)] dark:bg-white/10'
+                        }`}
                       >
-                        <FileDown className="h-3.5 w-3.5 text-[var(--primary)]" />
-                        {downloadingId === item.id ? '...' : 'PDF'}
-                      </button>
-                    )}
+                        {statusText}
+                      </span>
+
+                      {completed && !isDemo && (
+                        <button
+                          type="button"
+                          disabled={downloadingId === item.id}
+                          onClick={() => handleDownload(item.id)}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[11px] font-bold hover:border-[var(--primary)]/50 disabled:opacity-50"
+                        >
+                          <FileDown className="h-3.5 w-3.5 text-[var(--primary)]" />
+                          {downloadingId === item.id ? '...' : 'PDF'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )
-            })}
-          </div>
+                )
+              })}
+            </div>
+          </>
         )}
       </div>
 

@@ -1,9 +1,11 @@
 """Seed catalogs for official Uzbekistan locations (Faza 1) and eye-rest exercises (Faza 3)."""
 
+from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ExerciseCatalog, Location
+from app.config import get_settings
+from app.models import DoctorAccount, ExerciseCatalog, Location, Profile, User
 
 
 DEFAULT_EXERCISES = [
@@ -242,4 +244,55 @@ async def ensure_seed_exercises(db: AsyncSession) -> None:
     for item in DEFAULT_EXERCISES:
         db.add(ExerciseCatalog(**item))
     await db.commit()
+
+
+async def ensure_seed_default_reviewer(db: AsyncSession) -> tuple[User, Profile, DoctorAccount]:
+    """Ensure the single default 'Tekshiruvchi' reviewer + platform Super Admin account exists."""
+    cfg = get_settings()
+    staff_key = f"staff:{cfg.staff_login_username.strip().lower()}"
+    user = (await db.execute(select(User).where(User.web_client_id == staff_key))).scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if not user:
+        user = User(
+            web_client_id=staff_key,
+            role="platform_admin",
+            lang="uz-latn",
+            consent_at=now,
+        )
+        db.add(user)
+        await db.flush()
+    elif user.role != "platform_admin":
+        user.role = "platform_admin"
+
+    profile = (
+        await db.execute(select(Profile).where(Profile.user_id == user.id).order_by(Profile.created_at.asc()).limit(1))
+    ).scalar_one_or_none()
+    if not profile:
+        profile = Profile(user_id=user.id, display_name=cfg.staff_display_name)
+        db.add(profile)
+        await db.flush()
+
+    doc = (await db.execute(select(DoctorAccount).where(DoctorAccount.user_id == user.id))).scalar_one_or_none()
+    if not doc:
+        doc = DoctorAccount(
+            user_id=user.id,
+            full_name=cfg.staff_display_name,
+            specialty="Tekshiruvchi mutaxassis",
+            verification_status="verified",
+            license_reference="OKL-TEKSHIRUVCHI-01",
+            verified_at=now,
+        )
+        db.add(doc)
+    else:
+        doc.full_name = cfg.staff_display_name
+        doc.specialty = "Tekshiruvchi mutaxassis"
+        doc.verification_status = "verified"
+        if doc.verified_at is None:
+            doc.verified_at = now
+
+    await db.commit()
+    await db.refresh(user)
+    await db.refresh(profile)
+    await db.refresh(doc)
+    return user, profile, doc
 

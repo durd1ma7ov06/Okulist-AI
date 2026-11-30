@@ -1,4 +1,5 @@
-import { Eye, Palette } from 'lucide-react'
+import { motion } from 'framer-motion'
+import { Eye } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LangCode } from '../types'
 
@@ -223,36 +224,28 @@ export function ColorTestView({
   const progressPct = Math.round(((plateIdx + 1) / PLATES.length) * 100)
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
-      {/* Header Row */}
-      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-[20px] px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--amber-soft)] text-[var(--warn)]">
-            <Palette className="h-4 w-4" />
-          </div>
-          <div>
-            <h2 className="text-base font-extrabold leading-tight">
-              {isRu ? 'Тест цветовосприятия' : 'Rang testi · Tanlash'}
-            </h2>
-            <p className="text-xs text-[var(--muted)]">
-              {isRu ? 'Оценка распознавания цветов' : 'Ranglarni ajrata olish skriningi'}
-            </p>
-          </div>
+    <div className="flex w-full flex-col gap-3.5">
+      {/* Header Row matching Handoff Image 2 Panel 3 & Image 4 Panel 2 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div>
+          <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+            {isRu ? 'Тест цветов · Выбор' : 'Rang testi · Tanlash'}
+          </h1>
+          <p className="hidden text-xs text-[var(--muted)] sm:block">
+            {isRu ? 'Оценка цветовосприятия (без микрофона)' : 'Ranglarni ajrata olishni baholash testi'}
+          </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="glass-sub inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold text-[var(--primary)]">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--mint-soft)] px-3 py-1 text-xs font-bold text-[var(--primary)]">
             <Eye className="h-3.5 w-3.5" />
-            {isRu ? 'Оба глаза' : "Ikki ko'z bilan"}
-          </span>
-          <span className="tabular-nums rounded-full bg-[var(--mint-soft)] px-3 py-1 text-xs font-extrabold text-[var(--primary)]">
-            {plateIdx + 1} / {PLATES.length}
+            {isRu ? 'Оба глаза' : "Ikki ko'z"}
           </span>
           {onExit && (
             <button
               type="button"
               onClick={onExit}
-              className="glass-sub rounded-xl px-3 py-1.5 text-xs font-semibold text-[var(--muted)] hover:text-[var(--text)]"
+              className="glass-sub rounded-full px-3 py-1 text-xs font-semibold text-[var(--muted)] hover:text-[var(--text)]"
             >
               {isRu ? 'Выйти' : 'Chiqish'}
             </button>
@@ -261,38 +254,49 @@ export function ColorTestView({
       </div>
 
       {/* Progress Strip + Blue-light Reminder */}
-      <div className="flex flex-col gap-2">
-        <div className="h-2 w-full overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
-          <div
-            className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-300"
-            style={{ width: `${progressPct}%` }}
-          />
+      <div className="flex flex-col gap-1.5 px-1">
+        <div className="flex items-center gap-2.5">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
+            <div
+              className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+          <span className="tabular-nums text-xs font-bold text-[var(--muted)]">
+            {plateIdx + 1}/{PLATES.length}
+          </span>
         </div>
-        <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-center text-xs font-medium text-[var(--muted)]">
+        <p className="text-center text-[11px] font-medium text-[var(--muted)]">
           {isRu
-            ? 'Отключите фильтр синего света (Night Shift) для точного распознавания оттенков.'
-            : "Aniq natija uchun telefondagi tungi rejim / «ko'k nur filtri»ni o'chiring."}
+            ? 'Отключите фильтр синего света (Night Shift) для точности.'
+            : "Aniq natija uchun «ko'k nur filtri» (tungi rejim)ni o'chiring."}
         </p>
       </div>
 
       {/* Clean White Color Plate + Contextual 2x2 Tap Choices */}
-      <div className="glass-panel grid grid-cols-1 items-center gap-6 rounded-[24px] bg-white p-5 sm:p-8 lg:grid-cols-[1fr_0.95fr] dark:bg-[var(--surface)]">
+      <motion.div
+        key={plateIdx}
+        initial={{ opacity: 0.7, scale: 0.985 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        className="glass-panel grid grid-cols-1 items-center gap-5 rounded-[24px] bg-white p-5 sm:p-8 lg:grid-cols-[1fr_0.95fr] dark:bg-[var(--surface)]"
+      >
         <div className="flex flex-col items-center justify-center">
           <canvas
             ref={canvasRef}
-            width={272}
-            height={272}
+            width={256}
+            height={256}
             aria-label={isRu ? 'Цветовая таблица' : 'Rangli doira plastinkasi'}
-            className="max-w-full rounded-full bg-[#eef3f2] shadow-inner"
+            className="h-56 w-56 max-w-full rounded-full bg-[#eef3f2] shadow-inner sm:h-64 sm:w-64"
           />
         </div>
 
         <div className="flex flex-col gap-3">
           <p className="text-center text-sm font-bold lg:text-left">
-            {isRu ? 'Нажмите на число в цветном круге:' : 'Rangli doira ichidagi sonni bosib tanlang:'}
+            {isRu ? 'Какое число вы видите на картинке?' : 'Rasmda ko‘rinayotgan raqamni tanlang.'}
           </p>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             {plate.choices.map((digit) => {
               const isSelected = selectedChoice === digit
               return (
@@ -301,7 +305,7 @@ export function ColorTestView({
                   type="button"
                   disabled={locked}
                   onClick={() => submitDigit(digit)}
-                  className={`tabular-nums flex min-h-[64px] items-center justify-center rounded-2xl border text-2xl font-extrabold transition-all active:scale-[0.97] ${
+                  className={`tabular-nums flex min-h-[58px] items-center justify-center rounded-2xl border text-2xl font-extrabold transition-all active:scale-[0.97] ${
                     isSelected
                       ? 'border-[var(--primary)] bg-[var(--primary)] text-white shadow-md'
                       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--primary)]/50 hover:bg-[var(--mint-soft)]'
@@ -317,16 +321,16 @@ export function ColorTestView({
             type="button"
             disabled={locked}
             onClick={() => submitDigit('unknown')}
-            className={`mt-1 min-h-[54px] w-full rounded-2xl border text-sm font-bold transition-all active:scale-[0.98] ${
+            className={`min-h-[50px] w-full rounded-2xl border text-sm font-bold transition-all active:scale-[0.98] ${
               selectedChoice === 'unknown'
                 ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
-                : 'border-[var(--primary)]/20 bg-[var(--mint-soft)] text-[var(--primary)] hover:bg-[var(--primary)]/15'
+                : 'border-[var(--primary)]/15 bg-[var(--mint-soft)] text-[var(--primary)] hover:bg-[var(--primary)]/15'
             }`}
           >
             {isRu ? 'Не видно' : "Ko'rinmayapti"}
           </button>
         </div>
-      </div>
+      </motion.div>
     </div>
   )
 }

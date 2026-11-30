@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: kozim
       POSTGRES_USER: kozim
-      POSTGRES_PASSWORD: kozim_secret_password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "5432:5432"
     volumes:
@@ -25,10 +25,14 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+asyncpg://kozim:kozim_secret_password@postgres:5432/kozim
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      WEBAPP_URL: ${WEBAPP_URL:-https://localhost:5174}
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      DATABASE_URL: postgresql+asyncpg://kozim:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/kozim
+      ENVIRONMENT: production
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      WEBAPP_URL: ${WEBAPP_URL:?Set WEBAPP_URL in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      STAFF_LOGIN_PASSWORD: ${STAFF_LOGIN_PASSWORD:?Set STAFF_LOGIN_PASSWORD in .env}
+      KIOSK_DEFAULT_DEVICE_KEY: ${KIOSK_DEFAULT_DEVICE_KEY:?Set KIOSK_DEFAULT_DEVICE_KEY in .env}
+      KIOSK_DEFAULT_ADMIN_PIN: ${KIOSK_DEFAULT_ADMIN_PIN:?Set KIOSK_DEFAULT_ADMIN_PIN in .env}
       ALLOW_DEV_AUTH: ${ALLOW_DEV_AUTH:-false}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174}
       WHISPER_MODEL_SIZE: ${WHISPER_MODEL_SIZE:-base}
@@ -46,9 +50,9 @@ services:
       api:
         condition: service_started
     environment:
-      DATABASE_URL: postgresql+asyncpg://kozim:kozim_secret_password@postgres:5432/kozim
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      WEBAPP_URL: ${WEBAPP_URL:-https://localhost:5174}
+      DATABASE_URL: postgresql+asyncpg://kozim:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/kozim
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?Set TELEGRAM_BOT_TOKEN in .env}
+      WEBAPP_URL: ${WEBAPP_URL:?Set WEBAPP_URL in .env}
       API_INTERNAL_URL: http://api:8001
 
 volumes:

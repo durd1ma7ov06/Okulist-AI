@@ -1,0 +1,468 @@
+import { AnimatePresence, motion } from 'framer-motion'
+import { ArrowLeft, Eye, HelpCircle, LogOut, Mic, MicOff, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useVoiceCommand, type VoiceStatusState } from '../hooks/useVoiceCommand'
+import {
+  LOGMAR_ROWS,
+  MAX_TRIALS_PER_ROW,
+  START_ROW_INDEX,
+  TRIAL_TIMEOUT_SECONDS,
+  assessOptotypeRenderability,
+  calcOptotypeHeightPx,
+  checkRowEarlyOutcome,
+  decideNextStaircaseStep,
+  generateRowLetters,
+  logMarToDecimal,
+  logMarToSnellen,
+} from '../lib/optotype'
+import { playCue, playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
+import type { EyeCode, EyeTestResultPayload, LangCode, OptotypeLetter, RowTrialRecord } from '../types'
+import { BrandMark } from './BrandMark'
+import { OptotypeSvg } from './OptotypeSvg'
+
+interface KioskVisionTestViewProps {
+  lang: LangCode
+  eye: EyeCode
+  stepLabel: string
+  pxPerMm: number
+  distanceMm: number
+  sessionId: string | null
+  voiceEnabled: boolean
+  onBack: () => void
+  onExit: () => void
+  onSkipAsIncomplete: () => void
+  onComplete: (result: EyeTestResultPayload) => void
+}
+
+function voiceStatusLabel(state: VoiceStatusState, lastLabel: string | null, lang: LangCode) {
+  const isRu = lang === 'ru'
+  switch (state) {
+    case 'requesting_permission':
+      return { text: isRu ? 'Подключение...' : 'Mikrofon ulanmoqda…', bad: false }
+    case 'processing':
+      return { text: isRu ? 'Распознаём...' : 'Tekshirilmoqda…', bad: false }
+    case 'recognized':
+      return {
+        text: isRu ? `Принято: ${lastLabel ?? ''}` : `Tushunildi: ${lastLabel ?? ''}`,
+        bad: false,
+      }
+    case 'unrecognized':
+      return { text: isRu ? 'Повторите, не расслышал' : 'Qayta ayting', bad: true }
+    case 'permission_denied':
+    case 'unsupported':
+      return { text: isRu ? 'Микрофон не принял ответ' : 'Mikrofon javobni qabul qilmadi', bad: true }
+    default:
+      return { text: isRu ? 'Слушаю...' : 'Tinglayapman…', bad: false }
+  }
+}
+
+export function KioskVisionTestView({
+  lang,
+  eye,
+  stepLabel,
+  pxPerMm,
+  distanceMm,
+  sessionId,
+  voiceEnabled,
+  onBack,
+  onExit,
+  onSkipAsIncomplete,
+  onComplete,
+}: KioskVisionTestViewProps) {
+  const isRu = lang === 'ru'
+
+  const [rowIdx, setRowIdx] = useState(START_ROW_INDEX)
+  const [trialIdx, setTrialIdx] = useState(0)
+  const [rowLetters, setRowLetters] = useState<OptotypeLetter[]>(() => generateRowLetters(MAX_TRIALS_PER_ROW))
+  const [correctCount, setCorrectCount] = useState(0)
+  const [consecutiveFail, setConsecutiveFail] = useState(false)
+  const [timeLeft, setTimeLeft] = useState(TRIAL_TIMEOUT_SECONDS)
+  const [micRetryKey, setMicRetryKey] = useState(0)
+  const [missesCount, setMissesCount] = useState(0)
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [confirmExit, setConfirmExit] = useState(false)
+  const [feedbackPulse, setFeedbackPulse] = useState<'ok' | 'miss' | null>(null)
+
+  const stepsRef = useRef<RowTrialRecord[]>([])
+  const reactionSumRef = useRef(0)
+  const trialStartRef = useRef(performance.now())
+  const totalTrialsRef = useRef(0)
+  const completedRef = useRef(false)
+  const paused = helpOpen || confirmExit
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
+
+  const currentLogMar = LOGMAR_ROWS[rowIdx]
+  const currentLetter = rowLetters[trialIdx] ?? rowLetters[0]
+  const sizePx = useMemo(
+    () => calcOptotypeHeightPx(currentLogMar, distanceMm, pxPerMm),
+    [currentLogMar, distanceMm, pxPerMm],
+  )
+  const renderability = useMemo(() => assessOptotypeRenderability(sizePx), [sizePx])
+
+  useEffect(() => {
+    playKioskPrompt(eye === 'OD' ? 'va_od' : 'va_os', lang, voiceEnabled)
+    return () => stopKioskSpeech()
+  }, [eye, lang, voiceEnabled])
+
+  useEffect(() => {
+    if (!renderability.renderable && !completedRef.current) {
+      completedRef.current = true
+      const bestIdx = Math.max(0, rowIdx - 1)
+      const lm = LOGMAR_ROWS[bestIdx]
+      onComplete({
+        eye,
+        mode: 'letters',
+        finalLogMar: lm,
+        decimal: logMarToDecimal(lm),
+        snellen: logMarToSnellen(lm),
+        totalTrials: totalTrialsRef.current,
+        steps: stepsRef.current,
+      })
+    }
+  }, [eye, onComplete, renderability.renderable, rowIdx])
+
+  const recordTrialOutcome = useCallback(
+    (isCorrect: boolean) => {
+      if (completedRef.current || pausedRef.current) return
+      totalTrialsRef.current += 1
+      const reactionMs = Math.round(performance.now() - trialStartRef.current)
+      reactionSumRef.current += reactionMs
+
+      const nextShown = trialIdx + 1
+      const nextCorrect = correctCount + (isCorrect ? 1 : 0)
+
+      playCue(isCorrect ? 'ok' : 'miss')
+      setFeedbackPulse(isCorrect ? 'ok' : 'miss')
+      window.setTimeout(() => setFeedbackPulse(null), 260)
+
+      const early = checkRowEarlyOutcome(nextCorrect, nextShown, MAX_TRIALS_PER_ROW)
+      if (early === 'continue' && nextShown < MAX_TRIALS_PER_ROW) {
+        setTrialIdx(nextShown)
+        setCorrectCount(nextCorrect)
+        setTimeLeft(TRIAL_TIMEOUT_SECONDS)
+        trialStartRef.current = performance.now()
+        return
+      }
+
+      const rowPassed = early === 'pass' || nextCorrect >= 3
+      const avgReactionMs = Math.round(reactionSumRef.current / Math.max(1, nextShown))
+      stepsRef.current.push({
+        logMar: currentLogMar,
+        decimal: logMarToDecimal(currentLogMar),
+        snellen: logMarToSnellen(currentLogMar),
+        shown: nextShown,
+        correct: nextCorrect,
+        passed: rowPassed,
+        avgReactionMs,
+      })
+
+      const step = decideNextStaircaseStep(rowIdx, rowPassed, consecutiveFail && !rowPassed)
+      if (step.finished) {
+        completedRef.current = true
+        playCue('done')
+        onComplete({
+          eye,
+          mode: 'letters',
+          finalLogMar: step.finalLogMar,
+          decimal: logMarToDecimal(step.finalLogMar),
+          snellen: logMarToSnellen(step.finalLogMar),
+          totalTrials: totalTrialsRef.current,
+          steps: stepsRef.current,
+        })
+        return
+      }
+
+      setRowIdx(step.nextRowIndex)
+      setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter))
+      setTrialIdx(0)
+      setCorrectCount(0)
+      setConsecutiveFail(!rowPassed)
+      reactionSumRef.current = 0
+      setTimeLeft(TRIAL_TIMEOUT_SECONDS)
+      trialStartRef.current = performance.now()
+    },
+    [consecutiveFail, correctCount, currentLetter, currentLogMar, eye, onComplete, rowIdx, trialIdx],
+  )
+
+  const handleVoiceCommand = useCallback(
+    (label: string) => {
+      if (completedRef.current || pausedRef.current) return
+      if (label === 'STOP') {
+        setConfirmExit(true)
+        return
+      }
+      if (label === 'REPEAT') {
+        setTimeLeft(TRIAL_TIMEOUT_SECONDS)
+        playCue('ready')
+        return
+      }
+      if (label === 'CANNOT_SEE' || label === 'unknown') {
+        recordTrialOutcome(false)
+        return
+      }
+      recordTrialOutcome(label.toUpperCase() === currentLetter)
+    },
+    [currentLetter, recordTrialOutcome],
+  )
+
+  const voice = useVoiceCommand({
+    lang,
+    sessionId,
+    expectedLabel: currentLetter,
+    enabled: !paused && !completedRef.current && micRetryKey >= 0,
+    onCommand: handleVoiceCommand,
+  })
+
+  useEffect(() => {
+    if (voice.state === 'unrecognized') {
+      setMissesCount((c) => c + 1)
+    } else if (voice.state === 'recognized') {
+      setMissesCount(0)
+    }
+  }, [voice.state])
+
+  useEffect(() => {
+    if (paused) return
+    const timer = window.setInterval(() => {
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          setMissesCount((c) => c + 1)
+          window.setTimeout(() => recordTrialOutcome(false), 0)
+          return TRIAL_TIMEOUT_SECONDS
+        }
+        return prev - 1
+      })
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [paused, recordTrialOutcome])
+
+  const statusMeta = voiceStatusLabel(voice.state, voice.lastLabel, lang)
+  const micBlocked = voice.state === 'permission_denied' || voice.state === 'unsupported'
+
+  return (
+    <div className="relative z-10 flex h-full w-full flex-col justify-between bg-white px-6 py-4 text-[#14243A] sm:px-10">
+      {/* Top Bar matching K3 rules (Back, Help, Exit, Progress, Eye Reminder) */}
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
+        <div className="flex items-center gap-3">
+          <BrandMark size={38} />
+          <span className="font-display text-lg font-extrabold">
+            OKULIST <span className="text-[#008F87]">AI</span>
+          </span>
+          <span className="text-slate-300">|</span>
+          <span className="rounded-lg bg-[#DDF4F0] px-3 py-1 text-xs font-extrabold text-[#008F87]">
+            {stepLabel}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#14243A] px-3 py-1 text-xs font-extrabold text-white">
+            <Eye size={13} />
+            {eye === 'OD'
+              ? isRu
+                ? 'ПРАВЫЙ глаз (левый закрыт)'
+                : 'O‘NG ko‘z (chap yopiq)'
+              : isRu
+                ? 'ЛЕВЫЙ глаз (правый закрыт)'
+                : 'CHAP ko‘z (o‘ng yopiq)'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className="rounded-lg bg-slate-100 px-3 py-1.5 font-mono-num text-xs font-bold text-[#14243A]">
+            {(distanceMm / 1000).toFixed(1).replace('.0', '')} m • {logMarToSnellen(currentLogMar)} • {timeLeft}s
+          </span>
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-[#14243A]"
+          >
+            <ArrowLeft size={14} />
+            <span>{isRu ? 'Назад' : 'Orqaga'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setHelpOpen(true)}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-[#14243A]"
+          >
+            <HelpCircle size={14} className="text-[#008F87]" />
+            <span>{isRu ? 'Помощь' : 'Yordam'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmExit(true)}
+            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-[#B42318]"
+          >
+            <LogOut size={14} />
+            <span>{isRu ? 'Выход' : 'Testdan chiqish'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Center Single Optotype Card matching 01_qurilma_va_testlar.png Step 2 — readable at 1.5m */}
+      <div className="flex flex-1 flex-col items-center justify-center py-2">
+        <div className="mb-4 font-display text-3xl font-extrabold text-[#14243A] sm:text-4xl">
+          {isRu ? 'Назовите букву вслух.' : 'Harfni ovoz bilan ayting.'}
+        </div>
+
+        {micBlocked ? (
+          <div className="max-w-md rounded-3xl border border-red-200 bg-red-50 p-7 text-center">
+            <MicOff size={36} className="mx-auto mb-3 text-[#B42318]" />
+            <h3 className="font-display text-xl font-bold text-[#B42318]">
+              {isRu ? 'Микрофон не принял ответ' : 'Mikrofon javobni qabul qilmadi'}
+            </h3>
+            <p className="mt-2 text-sm text-red-800">
+              {isRu
+                ? 'Разрешите микрофон или пропустите тест.'
+                : 'Mikrofonga ruxsat bering yoki testni o‘tkazib yuboring.'}
+            </p>
+            <div className="mt-5 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMicRetryKey((k) => k + 1)}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#008F87] px-5 text-sm font-bold text-white"
+              >
+                <RotateCcw size={15} />
+                <span>{isRu ? 'Повторить' : 'Qayta urinish'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onSkipAsIncomplete}
+                className="min-h-[48px] rounded-xl border border-slate-300 bg-white px-5 text-sm font-bold text-[#14243A]"
+              >
+                {isRu ? 'Пропустить' : 'Testni o‘tkazib yuborish'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={`${rowIdx}-${trialIdx}`}
+              initial={{ opacity: 0.25, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0.2, scale: 0.96 }}
+              transition={{ duration: 0.16 }}
+              className={`flex min-h-[200px] w-full max-w-[440px] items-center justify-center rounded-3xl border-2 px-8 py-6 transition-colors sm:min-h-[240px] sm:px-14 sm:py-8 ${
+                feedbackPulse === 'ok'
+                  ? 'border-[#008F87] bg-[#DDF4F0]/55'
+                  : feedbackPulse === 'miss'
+                    ? 'border-amber-300 bg-amber-50'
+                    : 'border-slate-200/80 bg-[#F7FAF9]/75'
+              }`}
+            >
+              <OptotypeSvg letter={currentLetter} sizePx={sizePx} />
+            </motion.div>
+          </AnimatePresence>
+        )}
+
+        {/* Glowing Center Circular Microphone Hub matching Mockup 01 Step 2 */}
+        <div className="mt-5 flex flex-col items-center gap-2">
+          <div className="relative flex items-center justify-center">
+            <span
+              className="absolute h-20 w-20 rounded-full bg-[#008F87]/15 transition-transform duration-100"
+              style={{ transform: `scale(${1 + voice.micLevel * 0.45})` }}
+            />
+            <div
+              className={`relative flex h-16 w-16 items-center justify-center rounded-full shadow-md transition ${
+                statusMeta.bad ? 'bg-amber-600 text-white' : 'bg-[#008F87] text-white'
+              }`}
+            >
+              <Mic size={28} />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <span
+              className={`rounded-full px-4 py-1 text-sm font-extrabold ${
+                statusMeta.bad ? 'bg-amber-100 text-amber-900' : 'bg-[#DDF4F0] text-[#008F87]'
+              }`}
+            >
+              {statusMeta.text}
+            </span>
+
+            {voice.lastTranscript && (
+              <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-[var(--muted)]">
+                “{voice.lastTranscript}”
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                unlockKioskAudio()
+                playKioskPrompt(eye === 'OD' ? 'va_od' : 'va_os', lang, true)
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-[#008F87]"
+            >
+              <Volume2 size={13} />
+              <span>{isRu ? 'Инструкция' : 'Ovoz'}</span>
+            </button>
+          </div>
+
+          {missesCount >= 2 && (
+            <button
+              type="button"
+              onClick={onSkipAsIncomplete}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-1.5 text-xs font-bold text-[var(--muted)] hover:text-[#14243A]"
+            >
+              <SkipForward size={13} />
+              <span>{isRu ? 'Пропустить тест (неполный)' : 'Testni o‘tkazib yuborish'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Help Modal */}
+      {helpOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="max-w-md rounded-3xl bg-white p-7 text-center shadow-2xl">
+            <h3 className="font-display text-xl font-extrabold text-[#14243A]">
+              {isRu ? 'Как отвечать голосом?' : 'Ovoz bilan qanday javob beriladi?'}
+            </h3>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {isRu
+                ? 'Чётко назовите одну из букв (A, O, U, K, L, T, Z, R, N, D) или скажите «Не вижу».'
+                : 'Ekrandagi harfni aniq ayting (A, O, U, K, L, T, Z, R, N, D) yoki ko‘rinmasa «Ko‘rinmayapti» / «Bilmayman» deng.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => setHelpOpen(false)}
+              className="mt-5 min-h-[48px] w-full rounded-2xl bg-[#008F87] font-bold text-white"
+            >
+              {isRu ? 'Понятно' : 'Tushunarli'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Exit Confirmation */}
+      {confirmExit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="max-w-md rounded-3xl bg-white p-7 text-center shadow-2xl">
+            <h3 className="font-display text-xl font-extrabold text-[#14243A]">
+              {isRu ? 'Выйти из проверки?' : 'Testdan chiqasizmi?'}
+            </h3>
+            <p className="mt-2 text-sm text-[var(--muted)]">
+              {isRu
+                ? 'Текущая сессия будет отменена и экран очистится.'
+                : 'Chiqilsa, joriy skrining sessiyasi bekor qilinadi va ekran tozalanadi.'}
+            </p>
+            <div className="mt-5 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmExit(false)}
+                className="min-h-[48px] flex-1 rounded-2xl border border-slate-200 bg-white font-bold text-[#14243A]"
+              >
+                {isRu ? 'Продолжить' : 'Davom etish'}
+              </button>
+              <button
+                type="button"
+                onClick={onExit}
+                className="min-h-[48px] flex-1 rounded-2xl bg-[#B42318] font-bold text-white"
+              >
+                {isRu ? 'Выйти' : 'Ha, chiqish'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

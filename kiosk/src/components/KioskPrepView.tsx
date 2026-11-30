@@ -1,0 +1,373 @@
+import { motion } from 'framer-motion'
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, Eye, Glasses, LogOut, Ruler, Volume2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
+import type { EyeCode, LangCode } from '../types'
+import { BrandMark } from './BrandMark'
+
+interface KioskPrepViewProps {
+  lang: LangCode
+  eye: EyeCode
+  distanceCm: number
+  voiceEnabled: boolean
+  initialUsesGlasses?: boolean | null
+  showGlassesQuestion?: boolean
+  busy?: boolean
+  error?: string
+  onBack: () => void
+  onExit: () => void
+  onReady: (opts: { lightingOk: boolean; usesGlasses?: boolean; emergencyFlags?: string[] }) => void
+}
+
+const RED_FLAGS = [
+  {
+    id: 'sudden_vision_loss',
+    uz: 'To‘satdan ko‘rishning keskin pasayishi',
+    ru: 'Внезапная резкая потеря зрения',
+  },
+  {
+    id: 'severe_eye_pain',
+    uz: 'Kuchli ko‘z og‘rig‘i yoki qizarish',
+    ru: 'Сильная боль или покраснение глаза',
+  },
+  {
+    id: 'flashes_curtain',
+    uz: 'Ko‘z oldida chaqnash yoki qora parda',
+    ru: 'Вспышки света или «завеса»',
+  },
+]
+
+export function KioskPrepView({
+  lang,
+  eye,
+  distanceCm,
+  voiceEnabled,
+  initialUsesGlasses = false,
+  showGlassesQuestion = false,
+  busy = false,
+  error = '',
+  onBack,
+  onExit,
+  onReady,
+}: KioskPrepViewProps) {
+  const isRu = lang === 'ru'
+  const isOD = eye === 'OD'
+  const promptKey = isOD ? 'prep_od' : 'prep_os'
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [camActive, setCamActive] = useState(false)
+  const [brightnessOk, setBrightnessOk] = useState(true)
+  const [usesGlasses, setUsesGlasses] = useState<boolean>(Boolean(initialUsesGlasses))
+  const [flags, setFlags] = useState<string[]>([])
+  const [emergencyModal, setEmergencyModal] = useState(false)
+
+  useEffect(() => {
+    playKioskPrompt(promptKey, lang, voiceEnabled)
+    return () => stopKioskSpeech()
+  }, [lang, promptKey, voiceEnabled])
+
+  useEffect(() => {
+    let cancelled = false
+    let stream: MediaStream | null = null
+    let timer: number | null = null
+
+    async function tryFrontCam() {
+      if (!navigator.mediaDevices?.getUserMedia) return
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } },
+        })
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+          await videoRef.current.play().catch(() => {})
+          setCamActive(true)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = 40
+        canvas.height = 30
+        const ctx = canvas.getContext('2d')
+        timer = window.setInterval(() => {
+          if (!videoRef.current || !ctx || videoRef.current.readyState < 2) return
+          ctx.drawImage(videoRef.current, 0, 0, 40, 30)
+          const pixels = ctx.getImageData(0, 0, 40, 30).data
+          let lumaSum = 0
+          for (let i = 0; i < pixels.length; i += 4) {
+            lumaSum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]
+          }
+          setBrightnessOk(lumaSum / (40 * 30) >= 42)
+        }, 700)
+      } catch {
+        // Optional front-camera light check
+      }
+    }
+    tryFrontCam()
+    return () => {
+      cancelled = true
+      if (timer !== null) clearInterval(timer)
+      if (stream) stream.getTracks().forEach((t) => t.stop())
+    }
+  }, [])
+
+  const toggleFlag = (id: string) => {
+    setFlags((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const startTest = () => {
+    unlockKioskAudio()
+    if (flags.length > 0 && !emergencyModal) {
+      setEmergencyModal(true)
+      return
+    }
+    onReady({
+      lightingOk: brightnessOk,
+      usesGlasses: showGlassesQuestion ? usesGlasses : undefined,
+      emergencyFlags: showGlassesQuestion ? flags : undefined,
+    })
+  }
+
+  if (emergencyModal) {
+    return (
+      <div className="relative z-10 mx-auto flex h-full max-w-3xl items-center justify-center px-6">
+        <div className="kiosk-card w-full rounded-3xl border-red-200 p-8 text-center">
+          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-red-50 text-[#B42318]">
+            <AlertTriangle size={34} />
+          </div>
+          <h2 className="font-display text-2xl font-extrabold text-[#B42318]">
+            {isRu ? 'Рекомендуется срочный осмотр врача' : 'Shoshilinch oftalmolog ko‘rigi tavsiya etiladi'}
+          </h2>
+          <p className="mt-3 text-base text-[var(--muted)]">
+            {isRu
+              ? 'Отмеченные симптомы требуют очной консультации врача. Обратитесь к дежурному офтальмологу.'
+              : 'Belgilagan alomatlaringiz shifokor ko‘rigini talab qiladi. Iltimos, navbatchi oftalmologga murojaat qiling.'}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={onExit}
+              className="min-h-[56px] rounded-2xl bg-[#008F87] px-7 font-display text-base font-bold text-white"
+            >
+              {isRu ? 'Завершить и вернуться' : 'Bosh ekranga qaytish'}
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onReady({
+                  lightingOk: brightnessOk,
+                  usesGlasses,
+                  emergencyFlags: flags,
+                })
+              }
+              className="min-h-[56px] rounded-2xl border border-[var(--border)] bg-white px-6 text-sm font-bold text-[var(--muted)]"
+            >
+              {isRu ? 'Всё равно продолжить' : 'Shunga qaramay davom etish'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="relative z-10 mx-auto flex h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
+      <header className="flex items-center justify-between border-b border-[var(--border)] pb-3.5">
+        <div className="flex items-center gap-3">
+          <BrandMark size={40} />
+          <span className="font-display text-xl font-extrabold text-[#14243A]">
+            OKULIST <span className="text-[#008F87]">AI</span>
+          </span>
+          <span className="text-slate-300">|</span>
+          <span className="text-sm font-bold text-[var(--muted)]">
+            {showGlassesQuestion
+              ? isRu
+                ? 'Шаг 2 из 4 • Подготовка'
+                : '2-qadam / 4 • Tayyorgarlik'
+              : isRu
+                ? 'Смена глаза (OS)'
+                : 'Chap ko‘zga o‘tish (OS)'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[var(--border)] bg-white px-4 text-sm font-bold text-[#14243A]"
+          >
+            <ArrowLeft size={16} />
+            <span>{isRu ? 'Назад' : 'Orqaga'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onExit}
+            className="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-[var(--border)] bg-white px-4 text-sm font-bold text-[#B42318]"
+          >
+            <LogOut size={16} />
+            <span>{isRu ? 'Выход' : 'Chiqish'}</span>
+          </button>
+        </div>
+      </header>
+
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="kiosk-card my-auto grid items-center gap-7 rounded-3xl p-6 sm:p-8 md:grid-cols-12"
+      >
+        <div className="space-y-4 md:col-span-7">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#DDF4F0] px-4 py-1 text-xs font-extrabold text-[#008F87]">
+            <Eye size={14} />
+            <span>
+              {isOD
+                ? isRu
+                  ? 'Правый глаз (OD)'
+                  : '1-bosqich: O‘NG ko‘z (OD)'
+                : isRu
+                  ? 'Левый глаз (OS)'
+                  : '2-bosqich: CHAP ko‘z (OS)'}
+            </span>
+          </div>
+
+          <h2 className="font-display text-3xl font-extrabold leading-tight text-[#14243A]">
+            {isOD
+              ? isRu
+                ? 'Приготовьтесь: закройте ЛЕВЫЙ глаз'
+                : 'Testga tayyorlaning: CHAP ko‘zingizni yoping'
+              : isRu
+                ? 'Теперь закройте ПРАВЫЙ глаз'
+                : 'Endi O‘NG ko‘zingizni yoping'}
+          </h2>
+
+          <p className="text-lg font-medium text-[var(--muted)]">
+            {isRu
+              ? `Встаньте на расстоянии ${(distanceCm / 100).toFixed(1).replace('.0', '')} м (${distanceCm} см) от экрана и следуйте инструкциям.`
+              : `Qurilmadan ${(distanceCm / 100).toFixed(1).replace('.0', '')} metr (${distanceCm} sm) uzoqlikda turing va ko‘rsatmalarga amal qiling.`}
+          </p>
+
+          {showGlassesQuestion && (
+            <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[#F7FAF9] p-4">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#14243A]">
+                <Glasses size={16} className="text-[#008F87]" />
+                <span>{isRu ? 'Вы носите очки или линзы?' : 'Ko‘zoynak taqasizmi?'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setUsesGlasses(true)}
+                  className={`flex min-h-[52px] items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition ${
+                    usesGlasses
+                      ? 'border-[#008F87] bg-[#008F87] text-white'
+                      : 'border-[var(--border)] bg-white text-[#14243A]'
+                  }`}
+                >
+                  {usesGlasses && <Check size={16} />}
+                  <span>{isRu ? 'Да' : 'Ha'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUsesGlasses(false)}
+                  className={`flex min-h-[52px] items-center justify-center gap-2 rounded-xl border-2 text-sm font-bold transition ${
+                    !usesGlasses
+                      ? 'border-[#008F87] bg-[#008F87] text-white'
+                      : 'border-[var(--border)] bg-white text-[#14243A]'
+                  }`}
+                >
+                  {!usesGlasses && <Check size={16} />}
+                  <span>{isRu ? 'Нет' : 'Yo‘q'}</span>
+                </button>
+              </div>
+
+              <div className="pt-1 text-xs font-bold text-[var(--muted)]">
+                {isRu ? 'Срочные жалобы (если есть):' : 'Shoshilinch bezovtalik (bo‘lsa belgilang):'}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {RED_FLAGS.map((rf) => {
+                  const active = flags.includes(rf.id)
+                  return (
+                    <button
+                      key={rf.id}
+                      type="button"
+                      onClick={() => toggleFlag(rf.id)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                        active ? 'border-red-400 bg-red-50 text-[#B42318]' : 'border-slate-200 bg-white text-[#14243A]'
+                      }`}
+                    >
+                      {isRu ? rf.ru : rf.uz}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {!brightnessOk && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900">
+              {isRu
+                ? 'Соблюдайте расстояние и проверьте освещение (при низкой освещённости надёжность результата снижается).'
+                : 'To‘g‘ri masofada turing va yorug‘likni tekshiring (past yorug‘likda natija ishonchliligi pasayadi).'}
+            </div>
+          )}
+
+          {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-semibold text-[#B42318]">{error}</div>}
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={startTest}
+              disabled={busy}
+              className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-[#008F87] px-8 font-display text-lg font-extrabold text-white shadow-lg hover:bg-[#007770]"
+            >
+              <span>{busy ? (isRu ? 'Подключение…' : 'Ulanmoqda…') : (isRu ? 'Начать тест' : 'Testni boshlash')}</span>
+              <ArrowRight size={20} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                unlockKioskAudio()
+                playKioskPrompt(promptKey, lang, true)
+              }}
+              className="inline-flex min-h-[64px] items-center gap-2 rounded-2xl border border-[var(--border)] bg-white px-5 text-sm font-bold text-[#008F87]"
+            >
+              <Volume2 size={18} />
+              <span>{isRu ? 'Повторить' : 'Qayta eshitish'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-center justify-center gap-3 md:col-span-5">
+          {camActive ? (
+            <div className="w-full max-w-[270px] overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950">
+              <video ref={videoRef} muted playsInline className="aspect-[4/3] w-full -scale-x-100 object-cover" />
+              <div className="flex items-center justify-between bg-white px-3.5 py-2 text-xs font-bold">
+                <span className="flex items-center gap-1.5 text-[#008F87]">
+                  <Camera size={14} />
+                  {distanceCm} sm
+                </span>
+                <span className={brightnessOk ? 'text-[#008F87]' : 'text-amber-600'}>
+                  {brightnessOk ? (isRu ? 'Свет ок' : 'Yorug‘lik yaxshi') : isRu ? 'Темновато' : 'Yorug‘lik past'}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex aspect-square w-56 flex-col items-center justify-center rounded-3xl border-2 border-[#DDF4F0] bg-[#F7FAF9] p-6 text-center">
+              <Ruler size={34} className="text-[#008F87]" />
+              <div className="mt-3 font-mono-num text-3xl font-extrabold text-[#14243A]">
+                {(distanceCm / 100).toFixed(1).replace('.0', '')} m
+              </div>
+              <div className="text-xs font-semibold text-[var(--muted)]">({distanceCm} sm)</div>
+              <div className="mt-2 text-sm font-bold text-[#008F87]">
+                {isOD ? (isRu ? 'Левый глаз закрыт' : 'Chap ko‘z yopiq') : isRu ? 'Правый глаз закрыт' : 'O‘ng ko‘z yopiq'}
+              </div>
+            </div>
+          )}
+        </div>
+      </motion.div>
+
+      <div className="text-center text-xs text-[var(--muted)]">
+        {isRu ? 'Не надавливайте на закрытый глаз.' : 'Yopiq ko‘z qovog‘ini qattiq bosmang.'}
+      </div>
+    </div>
+  )
+}

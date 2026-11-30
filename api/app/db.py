@@ -50,6 +50,9 @@ _USER_MIGRATION_COLS: list[tuple[str, str, str]] = [
     ("telegram_username", "VARCHAR(64)", "TEXT"),
     ("phone", "VARCHAR(32)", "TEXT"),
     ("phone_verified_at", "DATETIME", "TIMESTAMPTZ"),
+    ("email", "VARCHAR(160)", "TEXT"),
+    ("email_verified_at", "DATETIME", "TIMESTAMPTZ"),
+    ("password_hash", "VARCHAR(256)", "TEXT"),
     ("web_client_id", "VARCHAR(64)", "TEXT"),
     ("link_code", "VARCHAR(16)", "TEXT"),
     ("link_code_expires_at", "DATETIME", "TIMESTAMPTZ"),
@@ -66,6 +69,7 @@ async def _migrate_user_columns(conn) -> None:
             if col not in existing:
                 await conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {sqlite_type}"))
         await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_phone ON users (phone)"))
+        await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
         await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_web_client_id ON users (web_client_id)"))
         await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_link_code ON users (link_code)"))
 
@@ -78,12 +82,22 @@ async def _migrate_user_columns(conn) -> None:
             ("clinical_review_status", "VARCHAR(32) NOT NULL DEFAULT 'clinical_review_required'"),
             ("calibration_method", "VARCHAR(24) NOT NULL DEFAULT 'estimated'"),
             ("lighting_ok", "BOOLEAN"),
+            ("kiosk_device_id", "VARCHAR(36)"),
         ]:
             if col not in sess_cols:
                 await conn.execute(text(f"ALTER TABLE sessions ADD COLUMN {col} {sq_t}"))
 
+        claim_cols = {r[1] for r in (await conn.execute(text("PRAGMA table_info(kiosk_claim_tokens)"))).fetchall()}
+        for col, sq_t in [
+            ("pin_attempts", "INTEGER NOT NULL DEFAULT 0"),
+            ("pdf_sent_at", "DATETIME"),
+        ]:
+            if col not in claim_cols:
+                await conn.execute(text(f"ALTER TABLE kiosk_claim_tokens ADD COLUMN {col} {sq_t}"))
+
         prof_cols = {r[1] for r in (await conn.execute(text("PRAGMA table_info(profiles)"))).fetchall()}
         for col, sq_t in [
+            ("gender", "VARCHAR(16)"),
             ("region_id", "VARCHAR(36)"),
             ("district_id", "VARCHAR(36)"),
             ("mahalla_id", "VARCHAR(36)"),
@@ -97,6 +111,12 @@ async def _migrate_user_columns(conn) -> None:
     else:
         for col, _, pg_type in _USER_MIGRATION_COLS:
             await conn.execute(text(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {pg_type}"))
+        await conn.execute(
+            text("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS kiosk_device_id VARCHAR(36)")
+        )
+        await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN IF NOT EXISTS pin_attempts INTEGER NOT NULL DEFAULT 0"))
+        await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN IF NOT EXISTS pdf_sent_at TIMESTAMPTZ"))
+        await conn.execute(text("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS gender VARCHAR(16)"))
 
 
 async def init_db() -> None:

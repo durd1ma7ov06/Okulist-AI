@@ -15,6 +15,9 @@ export interface User {
   telegram_username?: string | null
   phone?: string | null
   phone_verified?: boolean
+  email?: string | null
+  email_verified?: boolean
+  has_password?: boolean
   telegram_linked?: boolean
   role?: string
   partner_id?: string | null
@@ -78,6 +81,7 @@ export interface Profile {
   display_name: string | null
   birth_year: number | null
   uses_glasses: boolean | null
+    gender?: 'female' | 'male' | 'undisclosed' | null
   region_id?: string | null
   district_id?: string | null
   mahalla_id?: string | null

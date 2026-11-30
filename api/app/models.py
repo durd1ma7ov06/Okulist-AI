@@ -40,6 +40,9 @@ class User(Base):
     telegram_username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True, index=True)
     phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(160), unique=True, nullable=True, index=True)
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(256), nullable=True)
     web_client_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True)
     link_code: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
     link_code_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -75,6 +78,21 @@ class OtpChallenge(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class EmailOtpChallenge(Base):
+    """Server-verified one-time Gmail/Email OTP challenge with attempt lockout."""
+
+    __tablename__ = "email_otp_challenges"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    email: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    code_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
 class LinkToken(Base):
     """Rate-limited hashed one-time code for linking Telegram bot profile with Web session."""
 
@@ -102,6 +120,7 @@ class Profile(Base):
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     birth_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     uses_glasses: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    gender: Mapped[str | None] = mapped_column(String(16), nullable=True)
     region_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("locations.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -192,6 +211,9 @@ class Session(Base):
     )
     org_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    kiosk_device_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("kiosk_devices.id", ondelete="SET NULL"), nullable=True, index=True
     )
     session_kind: Mapped[str] = mapped_column(
         String(24), nullable=False, default="combined"
@@ -517,4 +539,54 @@ class AccessAudit(Base):
     action: Mapped[str] = mapped_column(String(48), nullable=False)
     reason: Mapped[str] = mapped_column(String(128), nullable=False)
     outcome: Mapped[str] = mapped_column(String(16), nullable=False, default="allowed")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class KioskDevice(Base):
+    """Registered hospital/clinic iPad kiosk device served by Server 2 and paired with Server 1 API."""
+
+    __tablename__ = "kiosk_devices"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    device_code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    api_key_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    admin_pin_hash: Mapped[str] = mapped_column(String(128), nullable=False)
+    clinic_name: Mapped[str] = mapped_column(String(160), nullable=False, default="Okulist AI Klinika")
+    org_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    default_lang: Mapped[str] = mapped_column(String(16), nullable=False, default="uz-latn")
+    px_per_mm: Mapped[float] = mapped_column(Numeric(10, 4), nullable=False, default=5.20)
+    distance_mm: Mapped[int] = mapped_column(Integer, nullable=False, default=1500)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class KioskClaimToken(Base):
+    """Single-use QR / short-code token linking an anonymous kiosk session to a patient's Telegram bot chat."""
+
+    __tablename__ = "kiosk_claim_tokens"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    token: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    short_code: Mapped[str] = mapped_column(String(16), unique=True, nullable=False, index=True)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("sessions.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    kiosk_device_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("kiosk_devices.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    patient_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    uses_glasses: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    claimed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    claimed_profile_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pin_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pdf_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)

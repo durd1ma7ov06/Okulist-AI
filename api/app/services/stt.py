@@ -91,15 +91,60 @@ class SttResult:
     latency_ms: int
 
 
-def transcribe_command(audio_bytes: bytes, vocab_name: str) -> SttResult:
-    """Decode audio, reject silence, run faster-whisper without prompt hallucination, and match."""
+HOTWORDS_BY_VOCAB: dict[str, str] = {
+    "letters": "A O U K L T Z R N D, ka, el, te, zet, er, en, de, ko'rinmayapti, bilmayman, а о у к л т з р н д",
+    "directions": "tepa, past, o'ng, chap, yuqori, quyi, vverx, vniz, pravo, levo, bilmayman",
+    "digits": "nol, bir, ikki, uch, to'rt, besh, olti, yetti, sakkiz, to'qqiz",
+}
+
+INITIAL_PROMPT_BY_VOCAB: dict[str, str] = {
+    "letters": "Ko'rish testi javobi:",
+    "directions": "Yo'nalish javobi:",
+    "digits": "Son javobi:",
+}
+
+
+def _run_whisper_pass(
+    model,
+    pcm: np.ndarray,
+    hotwords: str | None,
+    initial_prompt: str | None = None,
+    language: str | None = None,
+) -> str:
+    segments, _ = model.transcribe(
+        pcm,
+        language=language,
+        beam_size=2,
+        best_of=2,
+        temperature=0.0,
+        without_timestamps=True,
+        no_speech_threshold=0.55,
+        condition_on_previous_text=False,
+        vad_filter=False,
+        hotwords=hotwords,
+        initial_prompt=initial_prompt,
+    )
+    valid_texts: list[str] = []
+    for seg in segments:
+        if getattr(seg, "no_speech_prob", 0.0) > 0.75:
+            continue
+        if getattr(seg, "avg_logprob", 0.0) < -2.3:
+            continue
+        txt = seg.text.strip()
+        if txt:
+            valid_texts.append(txt)
+    return " ".join(valid_texts).strip()
+
+
+def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | None = None) -> SttResult:
+    """Decode audio, reject silence, pad short clips, run faster-whisper with hotwords + prompt, and match."""
     t0 = time.perf_counter()
     pcm = decode_audio_to_16k_mono(audio_bytes)
-    pcm = trim_silence_rms(pcm)
+    pcm = trim_silence_rms(pcm, threshold=0.01)
 
     # Reject empty or near-silent clips before calling Whisper
     peak = float(np.max(np.abs(pcm))) if len(pcm) > 0 else 0.0
-    if len(pcm) < 1600 or peak < 0.015:
+    if len(pcm) < 1200 or peak < 0.012:
         return SttResult(
             label=None,
             confidence=0.0,
@@ -108,34 +153,42 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str) -> SttResult:
             latency_ms=int((time.perf_counter() - t0) * 1000),
         )
 
-    # Normalize peak to ~0.7 for consistent recognition across quiet/distant mics
+    # Normalize peak to ~0.78 and pad 250 ms silence on both ends so short consonants aren't clipped
     if peak > 0:
-        pcm = (pcm / peak * 0.7).astype(np.float32)
+        pcm = (pcm / peak * 0.78).astype(np.float32)
+    pad = np.zeros(4000, dtype=np.float32)
+    padded_pcm = np.concatenate([pad, pcm, pad])
 
     model = _get_whisper_model()
-    segments, _ = model.transcribe(
-        pcm,
-        beam_size=1,
-        best_of=1,
-        temperature=0.0,
-        without_timestamps=True,
-        no_speech_threshold=0.6,
-        condition_on_previous_text=False,
-        vad_filter=False,
-    )
+    hotwords = HOTWORDS_BY_VOCAB.get(vocab_name)
+    prompt = INITIAL_PROMPT_BY_VOCAB.get(vocab_name)
 
-    valid_texts: list[str] = []
-    for seg in segments:
-        if getattr(seg, "no_speech_prob", 0.0) > 0.65:
-            continue
-        if getattr(seg, "avg_logprob", 0.0) < -1.8:
-            continue
-        txt = seg.text.strip()
-        if txt:
-            valid_texts.append(txt)
+    # Order language passes based on patient UI language (Turkish closely models Uzbek Latin phonetics)
+    if lang_hint == "ru":
+        pass_langs: list[str | None] = ["ru", None, "tr"]
+    else:
+        pass_langs = [None, "tr", "ru"]
 
-    transcript = " ".join(valid_texts).strip()
-    match = match_vocab(transcript, vocab_name)
+    transcript = ""
+    match = match_vocab("", vocab_name)
+    for idx, plang in enumerate(pass_langs):
+        if idx > 0 and peak < 0.02:
+            break
+        cand_txt = _run_whisper_pass(
+            model,
+            padded_pcm,
+            hotwords=hotwords,
+            initial_prompt=prompt,
+            language=plang,
+        )
+        if not transcript and cand_txt:
+            transcript = cand_txt
+        cand_match = match_vocab(cand_txt, vocab_name)
+        if cand_match.label is not None:
+            transcript = cand_txt
+            match = cand_match
+            break
+
     latency_ms = int((time.perf_counter() - t0) * 1000)
 
     return SttResult(
