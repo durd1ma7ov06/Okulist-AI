@@ -62,7 +62,7 @@ async def generate_all(force_keys: set[str] | None = None) -> None:
             target = out_dir / f"{key}.mp3"
             if target.exists() and target.stat().st_size > 1000 and (not force_keys or key not in force_keys):
                 continue
-            await edge_tts.Communicate(text, voice).save(str(target))
+            await edge_tts.Communicate(text, voice, rate="-6%", pitch="-2Hz").save(str(target))
             print(f"Generated {target.relative_to(root)}")
 
 

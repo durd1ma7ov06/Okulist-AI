@@ -295,9 +295,9 @@ export function useVoiceCommand({
         processorRef.current = processor
 
         const PRE_ROLL_TARGET = 5200 // ~325 ms at 16 kHz
-        const MIN_UTT_SAMPLES = 6400 // 400 ms min utterance
-        const MAX_UTT_SAMPLES = 33600 // 2.1 s max utterance
-        const SILENCE_HOLD_SAMPLES = 5600 // 350 ms trailing silence ends utterance
+        const MIN_UTT_SAMPLES = 4400 // 275 ms min utterance so short letters ('N', 'K', 'T') aren't dropped
+        const MAX_UTT_SAMPLES = 30000 // ~1.9 s max utterance
+        const SILENCE_HOLD_SAMPLES = 4400 // 275 ms trailing silence ends utterance
 
         let preRoll = new Float32Array(0)
         let activeChunks: Float32Array[] = []

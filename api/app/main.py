@@ -21,6 +21,7 @@ from app.auth import (
     create_access_token,
     decode_access_token,
     get_current_user,
+    get_optional_current_user,
     verify_telegram_init_data,
 )
 from app.config import Settings, get_settings
@@ -1420,7 +1421,7 @@ async def stt_command(
     vocab: str = Form("letters"),
     session_id: str | None = Form(None),
     expected: str | None = Form(None),
-    user: User = Depends(get_current_user),
+    user: User | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SttCommandResponse:
     if vocab not in ("directions", "digits", "letters"):
@@ -1435,7 +1436,7 @@ async def stt_command(
 
     stt_res = await run_in_threadpool(transcribe_command, audio_bytes, vocab)
 
-    if session_id:
+    if session_id and user is not None:
         try:
             sess, _ = await _get_owned_session(session_id, user, db)
             trial = VoiceTrial(

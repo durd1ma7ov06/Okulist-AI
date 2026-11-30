@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, Eye, Glasses, LogOut, Ruler, Volume2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
 import { playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import type { EyeCode, LangCode } from '../types'
 import { BrandMark } from './BrandMark'
@@ -53,9 +54,13 @@ export function KioskPrepView({
   const isRu = lang === 'ru'
   const isOD = eye === 'OD'
   const promptKey = isOD ? 'prep_od' : 'prep_os'
-  const videoRef = useRef<HTMLVideoElement | null>(null)
-  const [camActive, setCamActive] = useState(false)
-  const [brightnessOk, setBrightnessOk] = useState(true)
+  const { videoRef, reading } = useFaceEyeGuard({
+    enabled: true,
+    requiredCoveredEye: isOD ? 'OS' : 'OD',
+    intervalMs: 220,
+  })
+  const camActive = reading.status !== 'unavailable' && reading.status !== 'initializing'
+  const brightnessOk = reading.brightnessOk
   const [usesGlasses, setUsesGlasses] = useState<boolean>(Boolean(initialUsesGlasses))
   const [flags, setFlags] = useState<string[]>([])
   const [emergencyModal, setEmergencyModal] = useState(false)
@@ -64,52 +69,6 @@ export function KioskPrepView({
     playKioskPrompt(promptKey, lang, voiceEnabled)
     return () => stopKioskSpeech()
   }, [lang, promptKey, voiceEnabled])
-
-  useEffect(() => {
-    let cancelled = false
-    let stream: MediaStream | null = null
-    let timer: number | null = null
-
-    async function tryFrontCam() {
-      if (!navigator.mediaDevices?.getUserMedia) return
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } },
-        })
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop())
-          return
-        }
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream
-          await videoRef.current.play().catch(() => {})
-          setCamActive(true)
-        }
-        const canvas = document.createElement('canvas')
-        canvas.width = 40
-        canvas.height = 30
-        const ctx = canvas.getContext('2d')
-        timer = window.setInterval(() => {
-          if (!videoRef.current || !ctx || videoRef.current.readyState < 2) return
-          ctx.drawImage(videoRef.current, 0, 0, 40, 30)
-          const pixels = ctx.getImageData(0, 0, 40, 30).data
-          let lumaSum = 0
-          for (let i = 0; i < pixels.length; i += 4) {
-            lumaSum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]
-          }
-          setBrightnessOk(lumaSum / (40 * 30) >= 42)
-        }, 700)
-      } catch {
-        // Optional front-camera light check
-      }
-    }
-    tryFrontCam()
-    return () => {
-      cancelled = true
-      if (timer !== null) clearInterval(timer)
-      if (stream) stream.getTracks().forEach((t) => t.stop())
-    }
-  }, [])
 
   const toggleFlag = (id: string) => {
     setFlags((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -301,6 +260,70 @@ export function KioskPrepView({
             </div>
           )}
 
+          {reading.status !== 'unavailable' && (
+            <div className="space-y-2">
+              <div
+                className={`rounded-xl border px-4 py-2.5 text-sm font-bold ${
+                  reading.status === 'ok'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    : reading.status === 'wrong_eye' ||
+                        reading.status === 'both_open' ||
+                        reading.status === 'turn_straight'
+                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                }`}
+              >
+                {reading.status === 'ok'
+                  ? isRu
+                    ? `✅ Нужный глаз прикрыт${reading.distanceCm ? ` · ~${reading.distanceCm} см` : ''}`
+                    : `✅ Kerakli ko‘z yopildi${reading.distanceCm ? ` · ~${reading.distanceCm} sm` : ''}`
+                  : reading.status === 'turn_straight'
+                    ? isRu
+                      ? '↔️ Держите голову прямо перед камерой'
+                      : '↔️ Boshni burmasdan kameraga to‘g‘ri qarang'
+                    : reading.status === 'wrong_eye'
+                      ? isRu
+                        ? '⚠️ Закрыт не тот глаз — прикройте другой глаз'
+                        : '⚠️ Noto‘g‘ri ko‘z yopildi — boshqa ko‘zingizni yoping'
+                      : reading.status === 'both_open'
+                        ? isRu
+                          ? '👀 Прикройте один глаз ладонью'
+                          : '👀 Bitta ko‘zingizni kaft bilan yoping'
+                        : reading.status === 'no_face'
+                          ? isRu
+                            ? 'Встаньте напротив камеры'
+                            : 'Kameraga to‘g‘ri qarang'
+                          : isRu
+                            ? 'Камера запускается...'
+                            : 'Kamera tayyorlanmoqda...'}
+              </div>
+              {reading.status !== 'initializing' && (
+                <div className="flex flex-wrap gap-2 text-xs font-bold">
+                  <span
+                    className={`rounded-full px-3 py-1 ${
+                      reading.leftClosed
+                        ? 'bg-[#DDF4F0] text-[#008F87]'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {isRu ? 'Левый' : 'Chap ko‘z'}:{' '}
+                    {reading.leftClosed ? (isRu ? 'закрыт' : 'yopiq') : isRu ? 'открыт' : 'ochiq'} ({reading.leftBlinkPct}%)
+                  </span>
+                  <span
+                    className={`rounded-full px-3 py-1 ${
+                      reading.rightClosed
+                        ? 'bg-[#DDF4F0] text-[#008F87]'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {isRu ? 'Правый' : 'O‘ng ko‘z'}:{' '}
+                    {reading.rightClosed ? (isRu ? 'закрыт' : 'yopiq') : isRu ? 'открыт' : 'ochiq'} ({reading.rightBlinkPct}%)
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           {!brightnessOk && (
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900">
               {isRu
@@ -315,8 +338,14 @@ export function KioskPrepView({
             <button
               type="button"
               onClick={startTest}
-              disabled={busy}
-              className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-[#008F87] px-8 font-display text-lg font-extrabold text-white shadow-lg hover:bg-[#007770]"
+              disabled={
+                busy ||
+                reading.status === 'both_open' ||
+                reading.status === 'wrong_eye' ||
+                reading.status === 'turn_straight' ||
+                reading.status === 'no_face'
+              }
+              className="flex min-h-[64px] items-center gap-3 rounded-2xl bg-[#008F87] px-8 font-display text-lg font-extrabold text-white shadow-lg hover:bg-[#007770] disabled:opacity-50"
             >
               <span>{busy ? (isRu ? 'Подключение…' : 'Ulanmoqda…') : (isRu ? 'Начать тест' : 'Testni boshlash')}</span>
               <ArrowRight size={20} />
@@ -337,20 +366,24 @@ export function KioskPrepView({
         </div>
 
         <div className="flex flex-col items-center justify-center gap-3 md:col-span-5">
-          {camActive ? (
-            <div className="w-full max-w-[270px] overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950">
-              <video ref={videoRef} muted playsInline className="aspect-[4/3] w-full -scale-x-100 object-cover" />
-              <div className="flex items-center justify-between bg-white px-3.5 py-2 text-xs font-bold">
-                <span className="flex items-center gap-1.5 text-[#008F87]">
-                  <Camera size={14} />
-                  {distanceCm} sm
-                </span>
-                <span className={brightnessOk ? 'text-[#008F87]' : 'text-amber-600'}>
-                  {brightnessOk ? (isRu ? 'Свет ок' : 'Yorug‘lik yaxshi') : isRu ? 'Темновато' : 'Yorug‘lik past'}
-                </span>
-              </div>
+          <div
+            className={`w-full max-w-[270px] overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950 ${
+              camActive ? 'block' : 'hidden'
+            }`}
+          >
+            <video ref={videoRef} muted playsInline className="aspect-[4/3] w-full -scale-x-100 object-cover" />
+            <div className="flex items-center justify-between bg-white px-3.5 py-2 text-xs font-bold">
+              <span className="flex items-center gap-1.5 text-[#008F87]">
+                <Camera size={14} />
+                {reading.distanceCm ?? distanceCm} sm
+              </span>
+              <span className={brightnessOk ? 'text-[#008F87]' : 'text-amber-600'}>
+                {brightnessOk ? (isRu ? 'Свет ок' : 'Yorug‘lik yaxshi') : isRu ? 'Темновато' : 'Yorug‘lik past'}
+              </span>
             </div>
-          ) : (
+          </div>
+
+          {!camActive && (
             <div className="flex aspect-square w-56 flex-col items-center justify-center rounded-3xl border-2 border-[#DDF4F0] bg-[#F7FAF9] p-6 text-center">
               <Ruler size={34} className="text-[#008F87]" />
               <div className="mt-3 font-mono-num text-3xl font-extrabold text-[#14243A]">

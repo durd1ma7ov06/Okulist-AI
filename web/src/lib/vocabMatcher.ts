@@ -41,17 +41,21 @@ const VOCAB_SYNONYMS: Record<VocabType, Record<string, string[]>> = {
     unknown: ['bilmayman', "ko'rmayman", 'korolmayman', 'ne vizhu'],
   },
   letters: {
-    A: ['a', 'aa', 'aaa', 'ah', 'ey', 'ay', 'а', 'аа', 'ах'],
-    O: ['o', 'oo', 'ooo', 'oh', 'ou', 'aw', 'о', 'оо', 'оу', '0'],
-    U: ['u', 'uu', 'uuu', 'ooh', 'you', 'yu', 'у', 'уу', 'ю'],
-    K: ['k', 'kk', 'ka', 'kaa', 'kay', 'ke', 'key', 'ка', 'кей', 'к'],
-    L: ['l', 'll', 'el', 'ell', 'al', 'эл', 'эль', 'ел', 'ель', 'л'],
-    T: ['t', 'tt', 'te', 'tea', 'tay', 'ti', 'tee', 'ta', 'т', 'тэ', 'те', 'ти', 'ты', 'та'],
-    Z: ['z', 'zz', 'zet', 'zed', 'ze', 'zee', 'zi', 'za', 'з', 'зет', 'зэт', 'зе', 'зэ', 'зи'],
-    R: ['r', 'rr', 'er', 'err', 'ar', 'р', 'эр', 'ар', 'ир', 'ер'],
-    N: ['n', 'nn', 'en', 'enn', 'ne', 'н', 'эн', 'ен'],
-    D: ['d', 'dd', 'de', 'dee', 'di', 'da', 'д', 'дэ', 'де', 'ди', 'да'],
-    unknown: ['bilmayman', "ko'rmadim", 'kormadim', "ko'rmayman", 'korolmayman', 'ne vizhu', 'ne znayu', 'keyingi', 'skip'],
+    A: ['a', 'aa', 'aaa', 'ah', 'ey', 'ay', 'ha', 'а', 'аа', 'ах', 'альфа', 'alfa', 'anor', 'olma'],
+    O: ['o', 'oo', 'ooo', 'ou', 'о', 'оо', 'оу', '0', 'ноль', 'nol', 'oltin'],
+    U: ['u', 'uu', 'uuu', 'yu', 'у', 'уу', 'ю', 'ульяна', 'uy'],
+    K: ['k', 'kk', 'ka', 'kaa', 'kah', 'kay', 'ke', 'key', 'car', 'q', 'qa', 'ка', 'ке', 'кей', 'к', 'kitob', 'kilo'],
+    L: ['l', 'll', 'el', 'ell', 'elle', 'al', 'la', 'le', 'эл', 'эль', 'ел', 'ель', 'л', 'ла', 'ле', 'lola', 'lima'],
+    T: ['t', 'tt', 'te', 'tea', 'tay', 'ti', 'tee', 'ta', 'tv', 'т', 'тэ', 'те', 'ти', 'ты', 'та', 'tosh', 'tango'],
+    Z: ['z', 'zz', 'zet', 'zed', 'ze', 'zee', 'zi', 'za', 'з', 'зет', 'зэт', 'зе', 'зэ', 'зи', 'за', 'zaytun', 'zulu'],
+    R: ['r', 'rr', 'er', 'air', 'are', 'ar', 'err', 'ra', 're', 'р', 'эр', 'ар', 'ир', 'ер', 'ра', 'ре', 'roman', 'randa'],
+    N: ['n', 'nn', 'en', 'end', 'enn', 'an', 'in', 'am', 'em', 'and', 'ne', 'na', 'н', 'эн', 'ен', 'на', 'не', 'non', 'nur'],
+    D: ['d', 'dd', 'de', 'dee', 'di', 'da', 'д', 'дэ', 'де', 'ди', 'да', 'delta', 'daraxt', 'dunyo'],
+    unknown: [
+      'bilmayman', 'bilmadim', "ko'rmadim", 'kormadim', "ko'rmayman", 'korolmayman',
+      "ko'rinmayapti", 'korinmayapti', "ko'rinmaydi", 'korinmaydi', 'xira',
+      'ne vizhu', 'ne znayu', 'keyingi', 'keyingisi', 'skip',
+    ],
   },
 }
 
@@ -109,7 +113,7 @@ export function matchVocab(
 
   const tokens = norm
     .split(' ')
-    .filter((t) => !['harf', 'harfi', 'bukva', 'bu', 'eto'].includes(t))
+    .filter((t) => !['harf', 'harfi', 'bukva', 'bu', 'eto', 'menimcha', 'javob', 'otvet', 'vot'].includes(t))
   if (tokens.length === 0) return { label: null, confidence: 0 }
   if (tokens.length > 3) {
     const unk = (vocab.unknown ?? []).some((syn) => norm.includes(normalizeText(syn)))

@@ -92,13 +92,13 @@ class SttResult:
 
 
 HOTWORDS_BY_VOCAB: dict[str, str] = {
-    "letters": "A O U K L T Z R N D, ka, el, te, zet, er, en, de, ko'rinmayapti, bilmayman, а о у к л т з р н д",
+    "letters": "A, O, U, K, L, T, Z, R, N, D, a, o, u, ka, el, te, zet, er, en, in, an, de, ko'rinmayapti, ko'rmadim, bilmayman, а о у к л т з р н д",
     "directions": "tepa, past, o'ng, chap, yuqori, quyi, vverx, vniz, pravo, levo, bilmayman",
     "digits": "nol, bir, ikki, uch, to'rt, besh, olti, yetti, sakkiz, to'qqiz",
 }
 
 INITIAL_PROMPT_BY_VOCAB: dict[str, str] = {
-    "letters": "Ko'rish testi javobi:",
+    "letters": "A, O, U, K, L, T, Z, R, N, D",
     "directions": "Yo'nalish javobi:",
     "digits": "Son javobi:",
 }
@@ -114,11 +114,11 @@ def _run_whisper_pass(
     segments, _ = model.transcribe(
         pcm,
         language=language,
-        beam_size=2,
-        best_of=2,
+        beam_size=1,
+        best_of=1,
         temperature=0.0,
         without_timestamps=True,
-        no_speech_threshold=0.55,
+        no_speech_threshold=0.7,
         condition_on_previous_text=False,
         vad_filter=False,
         hotwords=hotwords,
@@ -126,9 +126,9 @@ def _run_whisper_pass(
     )
     valid_texts: list[str] = []
     for seg in segments:
-        if getattr(seg, "no_speech_prob", 0.0) > 0.75:
+        if getattr(seg, "no_speech_prob", 0.0) > 0.88:
             continue
-        if getattr(seg, "avg_logprob", 0.0) < -2.3:
+        if getattr(seg, "avg_logprob", 0.0) < -2.7:
             continue
         txt = seg.text.strip()
         if txt:
@@ -144,7 +144,7 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | Non
 
     # Reject empty or near-silent clips before calling Whisper
     peak = float(np.max(np.abs(pcm))) if len(pcm) > 0 else 0.0
-    if len(pcm) < 1200 or peak < 0.012:
+    if len(pcm) < 1000 or peak < 0.011:
         return SttResult(
             label=None,
             confidence=0.0,
@@ -163,11 +163,10 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | Non
     hotwords = HOTWORDS_BY_VOCAB.get(vocab_name)
     prompt = INITIAL_PROMPT_BY_VOCAB.get(vocab_name)
 
-    # Order language passes based on patient UI language (Turkish closely models Uzbek Latin phonetics)
     if lang_hint == "ru":
-        pass_langs: list[str | None] = ["ru", None, "tr"]
+        pass_langs: list[str | None] = ["ru", None]
     else:
-        pass_langs = [None, "tr", "ru"]
+        pass_langs = [None, "en"]
 
     transcript = ""
     match = match_vocab("", vocab_name)

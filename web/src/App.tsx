@@ -30,6 +30,8 @@ import {
   NearVisionTestView,
 } from './components/ExtraTestsView'
 import { EyeExercisesView } from './components/EyeExercisesView'
+import { EyeCoverGuardBanner } from './components/EyeCoverGuardBanner'
+import type { EyeCoverGuardStatus } from './lib/faceEyeGuard'
 import { HomeDashboardView } from './components/HomeDashboardView'
 import { HowItWorksView } from './components/HowItWorksView'
 import { LandingAndAuthView } from './components/LandingAndAuthView'
@@ -155,6 +157,8 @@ export function App() {
   const [pxPerMm, setPxPerMm] = useState<number>(3.78)
   const [distanceMm, setDistanceMm] = useState<number>(1000)
   const [manualCalibrated, setManualCalibrated] = useState(false)
+  const [eyeGuardStatus, setEyeGuardStatus] = useState<EyeCoverGuardStatus>('initializing')
+  const [eyeGuardInitTimedOut, setEyeGuardInitTimedOut] = useState(false)
 
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [odResult, setOdResult] = useState<EyeTestResultPayload | null>(null)
@@ -335,14 +339,26 @@ export function App() {
 
   // Voice announcements for prep screens (cover_left & cover_right)
   useEffect(() => {
-    if (screen === 'cover_left' && voiceEnabled) {
-      const key = deviceKind === 'desktop' ? 'prep_desktop' : 'prep_mobile'
-      playVoiceAnnouncement(key, lang, t.coverLeftBody, false)
-      return () => stopVoiceAnnouncement()
-    }
-    if (screen === 'cover_right' && voiceEnabled) {
-      playVoiceAnnouncement('cover_right', lang, t.coverRightBody, false)
-      return () => stopVoiceAnnouncement()
+    if (screen === 'cover_left' || screen === 'cover_right') {
+      setEyeGuardStatus('initializing')
+      setEyeGuardInitTimedOut(false)
+      const bypassTimer = window.setTimeout(() => setEyeGuardInitTimedOut(true), 8000)
+      if (screen === 'cover_left' && voiceEnabled) {
+        const key = deviceKind === 'desktop' ? 'prep_desktop' : 'prep_mobile'
+        playVoiceAnnouncement(key, lang, t.coverLeftBody, false)
+        return () => {
+          window.clearTimeout(bypassTimer)
+          stopVoiceAnnouncement()
+        }
+      }
+      if (screen === 'cover_right' && voiceEnabled) {
+        playVoiceAnnouncement('cover_right', lang, t.coverRightBody, false)
+        return () => {
+          window.clearTimeout(bypassTimer)
+          stopVoiceAnnouncement()
+        }
+      }
+      return () => window.clearTimeout(bypassTimer)
     }
     return undefined
   }, [deviceKind, lang, screen, t.coverLeftBody, t.coverRightBody, voiceEnabled])
@@ -1119,15 +1135,42 @@ export function App() {
                       : "Qo‘lingizni to‘liq cho‘zib, telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting. Chap ko‘zingizni kaftingiz bilan muloyim yoping va test davomida masofani saqlang."}
                 </p>
               </div>
+              <EyeCoverGuardBanner
+                lang={lang}
+                requiredCoveredEye="OS"
+                targetDistanceCm={Math.round(distanceMm / 10)}
+                onStatusChange={(st, distCm) => {
+                  setEyeGuardStatus(st)
+                  if (!manualCalibrated && distCm && distCm >= 35 && distCm <= 120) {
+                    setDistanceMm(distCm * 10)
+                  }
+                }}
+              />
               <button
                 type="button"
+                disabled={
+                  !(
+                    eyeGuardStatus === 'ok' ||
+                    eyeGuardStatus === 'unavailable' ||
+                    (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
+                  )
+                }
                 onClick={() => {
                   stopVoiceAnnouncement()
                   setScreen('test_od')
                 }}
-                className="glass-cta min-h-[58px] w-full rounded-[20px] px-6 text-base font-bold"
+                className="glass-cta min-h-[58px] w-full rounded-[20px] px-6 text-base font-bold disabled:opacity-55"
               >
-                {t.readyEyeBtn}
+                {eyeGuardStatus === 'ok'
+                  ? t.readyEyeBtn
+                  : eyeGuardStatus === 'unavailable' ||
+                      (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
+                    ? lang === 'ru'
+                      ? 'Продолжить вручную'
+                      : 'Qo‘lda tasdiqlab davom etish'
+                    : lang === 'ru'
+                      ? 'Сначала прикройте левый глаз...'
+                      : 'Avval chap ko‘zingizni yoping...'}
               </button>
             </div>
           )}
@@ -1161,15 +1204,42 @@ export function App() {
                     : t.coverRightBody}
                 </p>
               </div>
+              <EyeCoverGuardBanner
+                lang={lang}
+                requiredCoveredEye="OD"
+                targetDistanceCm={Math.round(distanceMm / 10)}
+                onStatusChange={(st, distCm) => {
+                  setEyeGuardStatus(st)
+                  if (!manualCalibrated && distCm && distCm >= 35 && distCm <= 120) {
+                    setDistanceMm(distCm * 10)
+                  }
+                }}
+              />
               <button
                 type="button"
+                disabled={
+                  !(
+                    eyeGuardStatus === 'ok' ||
+                    eyeGuardStatus === 'unavailable' ||
+                    (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
+                  )
+                }
                 onClick={() => {
                   stopVoiceAnnouncement()
                   setScreen('test_os')
                 }}
-                className="glass-cta min-h-[58px] w-full rounded-[20px] px-6 text-base font-bold"
+                className="glass-cta min-h-[58px] w-full rounded-[20px] px-6 text-base font-bold disabled:opacity-55"
               >
-                {t.readyEyeBtn}
+                {eyeGuardStatus === 'ok'
+                  ? t.readyEyeBtn
+                  : eyeGuardStatus === 'unavailable' ||
+                      (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
+                    ? lang === 'ru'
+                      ? 'Продолжить вручную'
+                      : 'Qo‘lda tasdiqlab davom etish'
+                    : lang === 'ru'
+                      ? 'Сначала прикройте правый глаз...'
+                      : 'Avval o‘ng ko‘zingizni yoping...'}
               </button>
             </div>
           )}

@@ -38,37 +38,39 @@ function getCtx(): AudioContext | null {
   return audioCtx
 }
 
-/** Play a subtle non-startling WebAudio tone cue */
-export function playCue(kind: 'listen' | 'ok' | 'retry', muted = false): void {
+/** Play a warm, pleasant harmonic WebAudio chime cue */
+export function playCue(kind: 'listen' | 'ok' | 'wrong' | 'retry', muted = false): void {
   if (muted) return
   const ctx = getCtx()
   if (!ctx) return
 
-  const osc = ctx.createOscillator()
-  const gain = ctx.createGain()
-  osc.connect(gain)
-  gain.connect(ctx.destination)
+  const playNote = (freq: number, startOffset: number, dur: number, vol: number, type: OscillatorType = 'triangle') => {
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = type
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    const t0 = ctx.currentTime + startOffset
+    osc.frequency.setValueAtTime(freq, t0)
+    gain.gain.setValueAtTime(0.0001, t0)
+    gain.gain.linearRampToValueAtTime(vol, t0 + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+    osc.start(t0)
+    osc.stop(t0 + dur + 0.01)
+  }
 
-  const now = ctx.currentTime
   if (kind === 'ok') {
-    osc.frequency.setValueAtTime(660, now)
-    osc.frequency.exponentialRampToValueAtTime(880, now + 0.09)
-    gain.gain.setValueAtTime(0.06, now)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14)
-    osc.start(now)
-    osc.stop(now + 0.15)
+    // Warm ascending major chime (C5 -> E5)
+    playNote(523.25, 0, 0.14, 0.06, 'triangle')
+    playNote(659.25, 0.07, 0.18, 0.06, 'sine')
+  } else if (kind === 'wrong') {
+    // Gentle descending two-note cue (E4 -> C4)
+    playNote(329.63, 0, 0.14, 0.055, 'triangle')
+    playNote(261.63, 0.09, 0.2, 0.055, 'sine')
   } else if (kind === 'retry') {
-    osc.frequency.setValueAtTime(340, now)
-    gain.gain.setValueAtTime(0.05, now)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16)
-    osc.start(now)
-    osc.stop(now + 0.17)
+    playNote(370, 0, 0.16, 0.045, 'sine')
   } else {
-    osc.frequency.setValueAtTime(520, now)
-    gain.gain.setValueAtTime(0.04, now)
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1)
-    osc.start(now)
-    osc.stop(now + 0.11)
+    playNote(587.33, 0, 0.12, 0.04, 'sine')
   }
 }
 

@@ -17,6 +17,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
 import { useVoiceCommand, type VoiceStatusState } from '../hooks/useVoiceCommand'
 import { translations } from '../i18n/translations'
 import {
@@ -138,7 +139,11 @@ export function VisionTestView({
   const [trialIndex, setTrialIndex] = useState<number>(0)
   const [trialResults, setTrialResults] = useState<boolean[]>([])
   const [secondsLeft, setSecondsLeft] = useState<number>(TRIAL_TIMEOUT_SECONDS)
-  const [feedbackBadge, setFeedbackBadge] = useState<string | null>(null)
+  const [feedbackBadge, setFeedbackBadge] = useState<{
+    text: string
+    tone: 'ok' | 'wrong' | 'unknown'
+  } | null>(null)
+  const advancingRef = useRef(false)
 
   const [items, setItems] = useState<(OptotypeLetter | Direction)[]>(() =>
     mode === 'letters'
@@ -147,6 +152,23 @@ export function VisionTestView({
   )
   const completedRowsRef = useRef<RowTrialRecord[]>([])
   const currentTrialsRef = useRef<RowTrialRecord['trials']>([])
+  const [eyeGuardWarning, setEyeGuardWarning] = useState<'both_open' | 'wrong_eye' | null>(null)
+
+  const eyeGuard = useFaceEyeGuard({
+    enabled: true,
+    requiredCoveredEye: eye === 'OD' ? 'OS' : 'OD',
+    intervalMs: 250,
+  })
+
+  useEffect(() => {
+    const s = eyeGuard.reading.status
+    if (s === 'both_open' || s === 'wrong_eye') {
+      const id = window.setTimeout(() => setEyeGuardWarning(s), 750)
+      return () => window.clearTimeout(id)
+    }
+    setEyeGuardWarning(null)
+    return undefined
+  }, [eyeGuard.reading.status])
   const completedSentRef = useRef(false)
 
   const currentLogMar = LOGMAR_ROWS[rowIndex]
@@ -221,16 +243,33 @@ export function VisionTestView({
 
   const submitAnswer = useCallback(
     (answer: string, timedOut = false, viaVoice = false) => {
-      if (completedSentRef.current) return
+      if (completedSentRef.current || advancingRef.current) return
+      advancingRef.current = true
       const expected = String(items[trialIndex])
       const isCorrect = answer === expected
+      const spokenLabel = answer === 'unknown' ? t.directions.unknown : answer.toUpperCase()
 
-      if (viaVoice) {
-        setFeedbackBadge(answer === 'unknown' ? t.directions.unknown : answer.toUpperCase())
+      if (isCorrect) {
         playCue('ok', muted)
-        window.setTimeout(() => setFeedbackBadge(null), 650)
-      } else if (isCorrect) {
         triggerHaptic('light')
+        setFeedbackBadge({
+          text: isRu ? `Верно: «${spokenLabel}» ✓` : `To‘g‘ri: «${spokenLabel}» ✓`,
+          tone: 'ok',
+        })
+      } else if (answer === 'unknown') {
+        playCue('retry', muted)
+        setFeedbackBadge({
+          text: isRu ? 'Не видно — следующая буква' : 'Ko‘rinmadi — keyingi harf',
+          tone: 'unknown',
+        })
+      } else {
+        playCue('wrong', muted)
+        setFeedbackBadge({
+          text: isRu
+            ? `Ошибка: услышано «${spokenLabel}» (на экране «${expected}») ✕`
+            : `Xato: «${spokenLabel}» eshitildi (ekranda «${expected}») ✕`,
+          tone: 'wrong',
+        })
       }
 
       const nextTrials = [
@@ -240,47 +279,54 @@ export function VisionTestView({
       currentTrialsRef.current = nextTrials
       setTrialResults(nextTrials.map((x) => x.correct))
 
-      const outcome = checkRowEarlyOutcome(nextTrials)
-      if (outcome === 'continue' && trialIndex + 1 < MAX_TRIALS_PER_ROW) {
-        setTrialIndex(trialIndex + 1)
-        setSecondsLeft(TRIAL_TIMEOUT_SECONDS)
-        return
-      }
+      const advanceDelay = viaVoice ? 820 : 420
+      window.setTimeout(() => {
+        advancingRef.current = false
+        setFeedbackBadge(null)
+        if (completedSentRef.current) return
 
-      const passed = outcome === 'pass'
-      const correctCount = nextTrials.filter((item) => item.correct).length
-      const rowRecord: RowTrialRecord = {
-        logmar: currentLogMar,
-        trials: nextTrials,
-        correctCount,
-        passed,
-      }
-      const allRows = [...completedRowsRef.current, rowRecord]
-      completedRowsRef.current = allRows
-      currentTrialsRef.current = []
+        const outcome = checkRowEarlyOutcome(nextTrials)
+        if (outcome === 'continue' && trialIndex + 1 < MAX_TRIALS_PER_ROW) {
+          setTrialIndex(trialIndex + 1)
+          setSecondsLeft(TRIAL_TIMEOUT_SECONDS)
+          return
+        }
 
-      const decision = decideNextStaircaseStep(rowIndex, passed, allRows)
-      if (decision.done || decision.nextRowIndex === null) {
-        triggerHaptic('success')
-        finishEye(decision.bestLogMar, allRows)
-      } else {
-        setRowIndex(decision.nextRowIndex)
-        setTrialIndex(0)
-        setTrialResults([])
-        setSecondsLeft(TRIAL_TIMEOUT_SECONDS)
-        setItems(
-          mode === 'letters'
-            ? generateRowLetters(MAX_TRIALS_PER_ROW)
-            : generateRowDirections(MAX_TRIALS_PER_ROW),
-        )
-      }
+        const passed = outcome === 'pass'
+        const correctCount = nextTrials.filter((item) => item.correct).length
+        const rowRecord: RowTrialRecord = {
+          logmar: currentLogMar,
+          trials: nextTrials,
+          correctCount,
+          passed,
+        }
+        const allRows = [...completedRowsRef.current, rowRecord]
+        completedRowsRef.current = allRows
+        currentTrialsRef.current = []
+
+        const decision = decideNextStaircaseStep(rowIndex, passed, allRows)
+        if (decision.done || decision.nextRowIndex === null) {
+          triggerHaptic('success')
+          finishEye(decision.bestLogMar, allRows)
+        } else {
+          setRowIndex(decision.nextRowIndex)
+          setTrialIndex(0)
+          setTrialResults([])
+          setSecondsLeft(TRIAL_TIMEOUT_SECONDS)
+          setItems(
+            mode === 'letters'
+              ? generateRowLetters(MAX_TRIALS_PER_ROW)
+              : generateRowDirections(MAX_TRIALS_PER_ROW),
+          )
+        }
+      }, advanceDelay)
     },
-    [currentLogMar, finishEye, items, mode, muted, rowIndex, t.directions.unknown, trialIndex],
+    [currentLogMar, finishEye, isRu, items, mode, muted, rowIndex, t.directions.unknown, trialIndex],
   )
 
   const voice = useVoiceCommand({
     enabled: mode === 'letters' ? true : voiceEnabled,
-    paused: pausedForTts || userPaused,
+    paused: pausedForTts || userPaused || eyeGuardWarning !== null,
     vocab: mode === 'letters' ? 'letters' : 'directions',
     lang,
     sessionId,
@@ -295,6 +341,7 @@ export function VisionTestView({
       mode === 'letters' ||
       pausedForTts ||
       userPaused ||
+      eyeGuardWarning !== null ||
       voice.isListeningSpeech ||
       voice.isProcessing
     ) {
@@ -328,6 +375,31 @@ export function VisionTestView({
 
   return (
     <div className="flex w-full flex-col gap-3.5">
+      <video ref={eyeGuard.videoRef} playsInline muted className="hidden" aria-hidden="true" />
+
+      {eyeGuardWarning && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-500/45 bg-amber-500/15 px-4 py-2.5 text-center text-sm font-bold text-amber-800 dark:text-amber-200"
+        >
+          {eyeGuardWarning === 'wrong_eye'
+            ? eye === 'OD'
+              ? isRu
+                ? 'Закрыт не тот глаз! Прикройте левый глаз.'
+                : 'Noto‘g‘ri ko‘z yopildi! Chap ko‘zingizni yoping.'
+              : isRu
+                ? 'Закрыт не тот глаз! Прикройте правый глаз.'
+                : 'Noto‘g‘ri ko‘z yopildi! O‘ng ko‘zingizni yoping.'
+            : eye === 'OD'
+              ? isRu
+                ? 'Пожалуйста, держите левый глаз прикрытым.'
+                : 'Iltimos, chap ko‘zingizni yopib turing.'
+              : isRu
+                ? 'Пожалуйста, держите правый глаз прикрытым.'
+                : 'Iltimos, o‘ng ko‘zingizni yopib turing.'}
+        </div>
+      )}
+
       {/* Top Test Header matching Handoff Image 2 Panel 2 & Image 4 Panel 1 */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div>
@@ -346,6 +418,14 @@ export function VisionTestView({
         </div>
 
         <div className="flex items-center gap-1.5">
+          {eyeGuard.reading.distanceCm !== null && (
+            <span className="glass-sub rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--primary)]">
+              ~{eyeGuard.reading.distanceCm} {isRu ? 'см' : 'sm'}
+            </span>
+          )}
+          <span className="tabular-nums glass-sub rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--muted)]">
+            {logMarToDecimal(currentLogMar).toFixed(1)} · {logMarToSnellen(currentLogMar)}
+          </span>
           {mode !== 'letters' && (
             <span className="tabular-nums glass-sub rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--muted)]">
               {secondsLeft}s
@@ -459,11 +539,17 @@ export function VisionTestView({
 
             {feedbackBadge && (
               <motion.span
-                initial={{ opacity: 0, scale: 0.85, y: 6 }}
+                initial={{ opacity: 0, scale: 0.9, y: 6 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                className="mt-2 rounded-full bg-emerald-600 px-4 py-1 text-xs font-bold text-white shadow"
+                className={`mt-2 rounded-full px-4 py-1.5 text-xs font-bold text-white shadow ${
+                  feedbackBadge.tone === 'ok'
+                    ? 'bg-emerald-600'
+                    : feedbackBadge.tone === 'unknown'
+                      ? 'bg-amber-600'
+                      : 'bg-red-600'
+                }`}
               >
-                {isRu ? `Распознано: ${feedbackBadge}` : `Tushunildi: ${feedbackBadge}`} ✓
+                {feedbackBadge.text}
               </motion.span>
             )}
           </div>

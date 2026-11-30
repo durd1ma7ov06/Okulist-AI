@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, Eye, HelpCircle, LogOut, Mic, MicOff, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
 import { useVoiceCommand, type VoiceStatusState } from '../hooks/useVoiceCommand'
 import {
   LOGMAR_ROWS,
@@ -82,6 +83,25 @@ export function KioskVisionTestView({
   const [helpOpen, setHelpOpen] = useState(false)
   const [confirmExit, setConfirmExit] = useState(false)
   const [feedbackPulse, setFeedbackPulse] = useState<'ok' | 'miss' | null>(null)
+  const [feedbackText, setFeedbackText] = useState<string | null>(null)
+  const advancingRef = useRef(false)
+  const [eyeGuardWarning, setEyeGuardWarning] = useState<'both_open' | 'wrong_eye' | null>(null)
+
+  const eyeGuard = useFaceEyeGuard({
+    enabled: true,
+    requiredCoveredEye: eye === 'OD' ? 'OS' : 'OD',
+    intervalMs: 250,
+  })
+
+  useEffect(() => {
+    const s = eyeGuard.reading.status
+    if (s === 'both_open' || s === 'wrong_eye') {
+      const id = window.setTimeout(() => setEyeGuardWarning(s), 750)
+      return () => window.clearTimeout(id)
+    }
+    setEyeGuardWarning(null)
+    return undefined
+  }, [eyeGuard.reading.status])
 
   const stepsRef = useRef<RowTrialRecord[]>([])
   const reactionSumRef = useRef(0)
@@ -123,8 +143,9 @@ export function KioskVisionTestView({
   }, [eye, onComplete, renderability.renderable, rowIdx])
 
   const recordTrialOutcome = useCallback(
-    (isCorrect: boolean) => {
-      if (completedRef.current || pausedRef.current) return
+    (isCorrect: boolean, heardLabel?: string) => {
+      if (completedRef.current || pausedRef.current || advancingRef.current) return
+      advancingRef.current = true
       totalTrialsRef.current += 1
       const reactionMs = Math.round(performance.now() - trialStartRef.current)
       reactionSumRef.current += reactionMs
@@ -134,60 +155,79 @@ export function KioskVisionTestView({
 
       playCue(isCorrect ? 'ok' : 'miss')
       setFeedbackPulse(isCorrect ? 'ok' : 'miss')
-      window.setTimeout(() => setFeedbackPulse(null), 260)
+      if (isCorrect) {
+        setFeedbackText(
+          isRu ? `Верно: «${currentLetter}» ✓` : `To‘g‘ri: «${currentLetter}» ✓`,
+        )
+      } else if (heardLabel && heardLabel !== 'CANNOT_SEE' && heardLabel !== 'unknown') {
+        setFeedbackText(
+          isRu
+            ? `Ошибка: услышано «${heardLabel}» (на экране «${currentLetter}») ✕`
+            : `Xato: «${heardLabel}» eshitildi (ekranda «${currentLetter}») ✕`,
+        )
+      } else {
+        setFeedbackText(isRu ? 'Не видно — следующая буква' : 'Ko‘rinmadi — keyingi harf')
+      }
 
-      const early = checkRowEarlyOutcome(nextCorrect, nextShown, MAX_TRIALS_PER_ROW)
-      if (early === 'continue' && nextShown < MAX_TRIALS_PER_ROW) {
-        setTrialIdx(nextShown)
-        setCorrectCount(nextCorrect)
+      window.setTimeout(() => {
+        advancingRef.current = false
+        setFeedbackPulse(null)
+        setFeedbackText(null)
+        if (completedRef.current) return
+
+        const early = checkRowEarlyOutcome(nextCorrect, nextShown, MAX_TRIALS_PER_ROW)
+        if (early === 'continue' && nextShown < MAX_TRIALS_PER_ROW) {
+          setTrialIdx(nextShown)
+          setCorrectCount(nextCorrect)
+          setTimeLeft(TRIAL_TIMEOUT_SECONDS)
+          trialStartRef.current = performance.now()
+          return
+        }
+
+        const rowPassed = early === 'pass' || nextCorrect >= 3
+        const avgReactionMs = Math.round(reactionSumRef.current / Math.max(1, nextShown))
+        stepsRef.current.push({
+          logMar: currentLogMar,
+          decimal: logMarToDecimal(currentLogMar),
+          snellen: logMarToSnellen(currentLogMar),
+          shown: nextShown,
+          correct: nextCorrect,
+          passed: rowPassed,
+          avgReactionMs,
+        })
+
+        const step = decideNextStaircaseStep(rowIdx, rowPassed, consecutiveFail && !rowPassed)
+        if (step.finished) {
+          completedRef.current = true
+          playCue('done')
+          onComplete({
+            eye,
+            mode: 'letters',
+            finalLogMar: step.finalLogMar,
+            decimal: logMarToDecimal(step.finalLogMar),
+            snellen: logMarToSnellen(step.finalLogMar),
+            totalTrials: totalTrialsRef.current,
+            steps: stepsRef.current,
+          })
+          return
+        }
+
+        setRowIdx(step.nextRowIndex)
+        setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter))
+        setTrialIdx(0)
+        setCorrectCount(0)
+        setConsecutiveFail(!rowPassed)
+        reactionSumRef.current = 0
         setTimeLeft(TRIAL_TIMEOUT_SECONDS)
         trialStartRef.current = performance.now()
-        return
-      }
-
-      const rowPassed = early === 'pass' || nextCorrect >= 3
-      const avgReactionMs = Math.round(reactionSumRef.current / Math.max(1, nextShown))
-      stepsRef.current.push({
-        logMar: currentLogMar,
-        decimal: logMarToDecimal(currentLogMar),
-        snellen: logMarToSnellen(currentLogMar),
-        shown: nextShown,
-        correct: nextCorrect,
-        passed: rowPassed,
-        avgReactionMs,
-      })
-
-      const step = decideNextStaircaseStep(rowIdx, rowPassed, consecutiveFail && !rowPassed)
-      if (step.finished) {
-        completedRef.current = true
-        playCue('done')
-        onComplete({
-          eye,
-          mode: 'letters',
-          finalLogMar: step.finalLogMar,
-          decimal: logMarToDecimal(step.finalLogMar),
-          snellen: logMarToSnellen(step.finalLogMar),
-          totalTrials: totalTrialsRef.current,
-          steps: stepsRef.current,
-        })
-        return
-      }
-
-      setRowIdx(step.nextRowIndex)
-      setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter))
-      setTrialIdx(0)
-      setCorrectCount(0)
-      setConsecutiveFail(!rowPassed)
-      reactionSumRef.current = 0
-      setTimeLeft(TRIAL_TIMEOUT_SECONDS)
-      trialStartRef.current = performance.now()
+      }, 780)
     },
-    [consecutiveFail, correctCount, currentLetter, currentLogMar, eye, onComplete, rowIdx, trialIdx],
+    [consecutiveFail, correctCount, currentLetter, currentLogMar, eye, isRu, onComplete, rowIdx, trialIdx],
   )
 
   const handleVoiceCommand = useCallback(
     (label: string) => {
-      if (completedRef.current || pausedRef.current) return
+      if (completedRef.current || pausedRef.current || advancingRef.current) return
       if (label === 'STOP') {
         setConfirmExit(true)
         return
@@ -198,10 +238,10 @@ export function KioskVisionTestView({
         return
       }
       if (label === 'CANNOT_SEE' || label === 'unknown') {
-        recordTrialOutcome(false)
+        recordTrialOutcome(false, 'CANNOT_SEE')
         return
       }
-      recordTrialOutcome(label.toUpperCase() === currentLetter)
+      recordTrialOutcome(label.toUpperCase() === currentLetter, label.toUpperCase())
     },
     [currentLetter, recordTrialOutcome],
   )
@@ -223,7 +263,7 @@ export function KioskVisionTestView({
   }, [voice.state])
 
   useEffect(() => {
-    if (paused) return
+    if (paused || eyeGuardWarning !== null || voice.state === 'processing') return
     const timer = window.setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -242,6 +282,29 @@ export function KioskVisionTestView({
 
   return (
     <div className="relative z-10 flex h-full w-full flex-col justify-between bg-white px-6 py-4 text-[#14243A] sm:px-10">
+      <video ref={eyeGuard.videoRef} playsInline muted className="hidden" aria-hidden="true" />
+      {eyeGuardWarning && (
+        <div
+          role="alert"
+          className="mb-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2 text-center text-sm font-bold text-amber-900"
+        >
+          {eyeGuardWarning === 'wrong_eye'
+            ? eye === 'OD'
+              ? isRu
+                ? 'Закрыт не тот глаз! Прикройте левый глаз.'
+                : 'Noto‘g‘ri ko‘z yopildi! Chap ko‘zingizni yoping.'
+              : isRu
+                ? 'Закрыт не тот глаз! Прикройте правый глаз.'
+                : 'Noto‘g‘ri ko‘z yopildi! O‘ng ko‘zingizni yoping.'
+            : eye === 'OD'
+              ? isRu
+                ? 'Пожалуйста, держите левый глаз прикрытым.'
+                : 'Iltimos, chap ko‘zingizni yopib turing.'
+              : isRu
+                ? 'Пожалуйста, держите правый глаз прикрытым.'
+                : 'Iltimos, o‘ng ko‘zingizni yopib turing.'}
+        </div>
+      )}
       {/* Top Bar matching K3 rules (Back, Help, Exit, Progress, Eye Reminder) */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
         <div className="flex items-center gap-3">
@@ -350,6 +413,16 @@ export function KioskVisionTestView({
               <OptotypeSvg letter={currentLetter} sizePx={sizePx} />
             </motion.div>
           </AnimatePresence>
+        )}
+
+        {feedbackText && (
+          <div
+            className={`mt-3 rounded-full px-5 py-2 text-sm font-extrabold text-white shadow ${
+              feedbackPulse === 'ok' ? 'bg-emerald-600' : 'bg-red-600'
+            }`}
+          >
+            {feedbackText}
+          </div>
         )}
 
         {/* Glowing Center Circular Microphone Hub matching Mockup 01 Step 2 */}

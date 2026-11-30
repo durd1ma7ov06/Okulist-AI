@@ -8,15 +8,15 @@ export type LetterMatchResult =
   | null
 
 const LETTER_ALIASES: Record<OptotypeLetter, string[]> = {
-  A: ['a', 'aa', 'aaa', 'ah', 'ey', 'ay', 'а', 'аа', 'ах', 'альфа', 'alfa', 'anor', 'olma'],
-  O: ['o', 'oo', 'ooo', 'oh', 'ou', 'aw', 'о', 'оо', 'оу', '0', 'ноль', 'nol', 'ольга', 'olga', 'oltin'],
-  U: ['u', 'uu', 'uuu', 'ooh', 'you', 'yu', 'у', 'уу', 'ю', 'ульяна', 'ulugbek', 'uy'],
+  A: ['a', 'aa', 'aaa', 'ah', 'ey', 'ay', 'ha', 'а', 'аа', 'ах', 'альфа', 'alfa', 'anor', 'olma'],
+  O: ['o', 'oo', 'ooo', 'ou', 'о', 'оо', 'оу', '0', 'ноль', 'nol', 'ольга', 'olga', 'oltin'],
+  U: ['u', 'uu', 'uuu', 'yu', 'у', 'уу', 'ю', 'ульяна', 'ulugbek', 'uy'],
   K: ['k', 'kk', 'ka', 'kaa', 'kah', 'kay', 'ke', 'key', 'car', 'ok', 'okay', 'ка', 'ке', 'кей', 'к', 'окей', 'константин', 'kilo', 'kitob'],
   L: ['l', 'll', 'el', 'ell', 'elle', 'al', 'la', 'le', 'эл', 'эль', 'ел', 'ель', 'л', 'ла', 'ле', 'леонид', 'lima', 'lola'],
-  T: ['t', 'tt', 'te', 'tea', 'tay', 'ti', 'tee', 'ta', 'т', 'тэ', 'те', 'ти', 'ты', 'та', 'татьяна', 'tango', 'tosh'],
+  T: ['t', 'tt', 'te', 'tea', 'tay', 'ti', 'tee', 'ta', 'tv', 'т', 'тэ', 'те', 'ти', 'ты', 'та', 'татьяна', 'tango', 'tosh'],
   Z: ['z', 'zz', 'zet', 'zed', 'ze', 'zee', 'zi', 'za', 'з', 'зет', 'зэт', 'зе', 'зэ', 'зи', 'за', 'зинаида', 'zulu', 'zaytun'],
   R: ['r', 'rr', 'er', 'air', 'are', 'ar', 'err', 'ra', 're', 'р', 'эр', 'ар', 'ир', 'ер', 'ра', 'ре', 'роман', 'romeo', 'randa'],
-  N: ['n', 'nn', 'en', 'end', 'enn', 'ne', 'na', 'н', 'эн', 'ен', 'на', 'не', 'николай', 'november', 'non', 'nur'],
+  N: ['n', 'nn', 'en', 'end', 'enn', 'an', 'in', 'am', 'em', 'and', 'ne', 'na', 'н', 'эн', 'ен', 'на', 'не', 'николай', 'november', 'non', 'nur'],
   D: ['d', 'dd', 'de', 'dee', 'day', 'di', 'da', 'д', 'дэ', 'де', 'ди', 'да', 'дмитрий', 'delta', 'daraxt', 'dunyo'],
 }
 
