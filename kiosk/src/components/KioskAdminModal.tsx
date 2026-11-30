@@ -43,8 +43,9 @@ export function KioskAdminModal({ config, onClose, onUpdated }: KioskAdminModalP
     e.preventDefault()
     setError('')
     try {
-      saveKioskCredentials({ apiBaseUrl, kioskId, kioskKey })
-      const res = await verifyKioskAdminPin(pin)
+      const pendingCredentials = { apiBaseUrl, kioskId, kioskKey }
+      const res = await verifyKioskAdminPin(pin, pendingCredentials)
+      saveKioskCredentials(pendingCredentials)
       setStats({ today_count: res.today_count, total_count: res.total_count })
       setUnlocked(true)
     } catch (err) {

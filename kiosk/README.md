@@ -21,14 +21,28 @@ Ushbu loyiha shifoxona va klinikalardagi iPad stendiga mo‘ljallangan **mustaqi
    Brauzerda `http://localhost:5176` ni oching.
 
 ## Server 2 ga Deploy (Docker / Nginx)
+
+Production build qurilmaning o‘z domenidagi `/api/*` yo‘liga murojaat qiladi.
+`nginx.conf` bu so‘rovlarni `https://okulist.ursu.uz` ga HTTPS orqali uzatadi.
+Shu sabab qurilma buildiga vaqtinchalik `sslip.io` API manzilini kiritmang.
+Qurilmaning **ro‘yxatdan o‘tgan** ID va kaliti asosiy API bilan mos bo‘lishi kerak.
+Kalitni ommaviy JavaScript buildga kiritmang: klinika iPadida logotipni 5 soniya
+bosib turing va admin sozlamalarida haqiqiy qurilma ID, kalit hamda PINni kiriting.
+Sozlamalar PIN tekshiruvi muvaffaqiyatli bo‘lgachgina saqlanadi.
+
 ```bash
 docker build \
-  --build-arg VITE_API_BASE_URL=https://api.okulist-ai.uz \
+  --build-arg VITE_API_BASE_URL= \
   --build-arg VITE_KIOSK_ID=kiosk-01 \
-  --build-arg VITE_KIOSK_KEY=SIZNING_MAXFIY_KALIT \
   --build-arg VITE_TELEGRAM_BOT_USERNAME=okulistAI_bot \
   -t okulist-ai-qurilma .
 
 docker run -d -p 80:80 --name okulist-kiosk okulist-ai-qurilma
 ```
-> Server 1 `.env` faylida `ALLOWED_ORIGINS` ichiga Server 2 domenini (masalan `https://kiosk.okulist-ai.uz`) qo‘shing.
+
+Server 1 bilan aloqa serverlar orasidagi proxy orqali o‘tadi; qurilma brauzeriga
+alohida CORS ruxsati shart emas. Deploydan keyin qurilma domenidagi
+`GET /api/health` JSON qaytarishini va `POST /api/kiosk/bootstrap` to‘g‘ri
+qurilma kaliti bilan muvaffaqiyatli ishlashini tekshiring. `401` — ID/kalit
+mos emas; `404` yoki `405` — proxy yo‘li noto‘g‘ri; tarmoq xatosi — DNS,
+TLS yoki server ulanishini tekshirish kerak.

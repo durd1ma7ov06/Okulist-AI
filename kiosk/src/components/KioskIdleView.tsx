@@ -12,6 +12,7 @@ interface KioskIdleViewProps {
   todayCount: number
   distanceCm: number
   apiOnline: boolean
+  connectionIssue: 'auth' | 'route' | 'network' | null
   voiceEnabled: boolean
   onChangeLang: (lang: LangCode) => void
   onToggleVoice: () => void
@@ -27,6 +28,7 @@ export function KioskIdleView({
   todayCount,
   distanceCm,
   apiOnline,
+  connectionIssue,
   voiceEnabled,
   onChangeLang,
   onToggleVoice,
@@ -196,7 +198,11 @@ export function KioskIdleView({
 
           {!apiOnline && (
             <div className="mt-4 flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-[#B42318]">
-              <span>{isRu ? 'Нет связи с сервером.' : 'Serverga ulanish yo‘q.'}</span>
+              <span>{connectionIssue === 'auth'
+                ? (isRu ? 'Код или ключ устройства неверный. Проверьте настройки клиники.' : 'Qurilma ID yoki kaliti mos emas. Klinika sozlamalarini tekshiring.')
+                : connectionIssue === 'route'
+                  ? (isRu ? 'Адрес API настроен неверно.' : 'Server API manzili noto‘g‘ri sozlangan.')
+                  : (isRu ? 'Нет связи с сервером.' : 'Serverga ulanish yo‘q.')}</span>
               <button type="button" onClick={onRetryConnection} className="rounded-lg bg-white px-3 py-2 text-[#14243A]">
                 {isRu ? 'Повторить' : 'Qayta urinish'}
               </button>

@@ -49,6 +49,7 @@ const FALLBACK_CONFIG: KioskBootstrapConfig = {
 export default function App() {
   const [config, setConfig] = useState<KioskBootstrapConfig>(FALLBACK_CONFIG)
   const [apiOnline, setApiOnline] = useState(false)
+  const [connectionIssue, setConnectionIssue] = useState<'auth' | 'route' | 'network' | null>(null)
   const [lang, setLang] = useState<LangCode>('uz-latn')
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [adminOpen, setAdminOpen] = useState(false)
@@ -78,8 +79,13 @@ export default function App() {
       setConfig(cfg)
       setLang(cfg.default_lang || 'uz-latn')
       setApiOnline(true)
-    } catch {
+      setConnectionIssue(null)
+    } catch (error) {
       setApiOnline(false)
+      const message = error instanceof Error ? error.message : ''
+      setConnectionIssue(/API 401|Invalid kiosk|Missing Kiosk/i.test(message)
+        ? 'auth'
+        : /API 404|API 405|Unexpected token|JSON/i.test(message) ? 'route' : 'network')
     }
   }, [])
 
@@ -288,6 +294,7 @@ export default function App() {
               todayCount={config.today_count}
               distanceCm={Math.round(config.distance_mm / 10)}
               apiOnline={apiOnline}
+              connectionIssue={connectionIssue}
               voiceEnabled={voiceEnabled}
               onChangeLang={setLang}
               onToggleVoice={() => setVoiceEnabled((v) => !v)}

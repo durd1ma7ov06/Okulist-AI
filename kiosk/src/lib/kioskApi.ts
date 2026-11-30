@@ -8,20 +8,35 @@ import type {
 
 const STORAGE_CREDS_KEY = 'okulist_kiosk_creds_v1'
 
+function normalizeApiBaseUrl(value: string): string {
+  const url = value.trim().replace(/\/+$/, '')
+  // Old kiosk deployments saved the temporary Server 1 hostname locally.
+  // Requests now use the kiosk's own /api reverse proxy.
+  if (/^https?:\/\/3-26-70-60\.sslip\.io$/i.test(url)) return ''
+  return url
+}
+
 export function getKioskCredentials(): KioskCredentials {
+  const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname)
   const fallback: KioskCredentials = {
-    apiBaseUrl: (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/\/$/, '') || '',
+    apiBaseUrl: isLocal ? normalizeApiBaseUrl((import.meta.env.VITE_API_BASE_URL as string | undefined) || '') : '',
     kioskId: (import.meta.env.VITE_KIOSK_ID as string | undefined)?.trim() || 'kiosk-01',
-    kioskKey: (import.meta.env.VITE_KIOSK_KEY as string | undefined)?.trim() || 'okl-kiosk-dev-key-2026',
+    kioskKey: (import.meta.env.VITE_KIOSK_KEY as string | undefined)?.trim()
+      || (isLocal ? 'okl-kiosk-dev-key-2026' : ''),
   }
   try {
     const raw = localStorage.getItem(STORAGE_CREDS_KEY)
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<KioskCredentials>
+    const storedKey = parsed.kioskKey?.trim()
+    const resolvedKey =
+      storedKey && (isLocal || storedKey !== 'okl-kiosk-dev-key-2026')
+        ? storedKey
+        : fallback.kioskKey
     return {
-      apiBaseUrl: (typeof parsed.apiBaseUrl === 'string' && parsed.apiBaseUrl.trim().replace(/\/$/, '')) || fallback.apiBaseUrl,
+      apiBaseUrl: typeof parsed.apiBaseUrl === 'string' ? normalizeApiBaseUrl(parsed.apiBaseUrl) : fallback.apiBaseUrl,
       kioskId: parsed.kioskId?.trim() || fallback.kioskId,
-      kioskKey: parsed.kioskKey?.trim() || fallback.kioskKey,
+      kioskKey: resolvedKey,
     }
   } catch {
     return fallback
@@ -30,7 +45,7 @@ export function getKioskCredentials(): KioskCredentials {
 
 export function saveKioskCredentials(creds: KioskCredentials): void {
   localStorage.setItem(STORAGE_CREDS_KEY, JSON.stringify({
-    apiBaseUrl: creds.apiBaseUrl.trim().replace(/\/$/, ''),
+    apiBaseUrl: normalizeApiBaseUrl(creds.apiBaseUrl),
     kioskId: creds.kioskId.trim(),
     kioskKey: creds.kioskKey.trim(),
   }))
@@ -38,14 +53,15 @@ export function saveKioskCredentials(creds: KioskCredentials): void {
 
 async function kioskFetch<T>(
   path: string,
-  options: RequestInit & { adminPin?: string } = {},
+  options: RequestInit & { adminPin?: string; kioskCredentials?: KioskCredentials } = {},
 ): Promise<T> {
-  const creds = getKioskCredentials()
+  const creds = options.kioskCredentials ?? getKioskCredentials()
+  const { adminPin, kioskCredentials: _kioskCredentials, ...requestOptions } = options
   const headers = new Headers(options.headers || {})
   headers.set('X-Kiosk-Id', creds.kioskId)
   headers.set('X-Kiosk-Key', creds.kioskKey)
-  if (options.adminPin) {
-    headers.set('X-Kiosk-Admin-Pin', options.adminPin)
+  if (adminPin) {
+    headers.set('X-Kiosk-Admin-Pin', adminPin)
   }
   if (!(options.body instanceof FormData) && options.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -53,7 +69,7 @@ async function kioskFetch<T>(
 
   const url = `${creds.apiBaseUrl}${path}`
   const res = await fetch(url, {
-    ...options,
+    ...requestOptions,
     headers,
   })
   if (!res.ok) {
@@ -73,14 +89,14 @@ export function bootstrapKiosk(): Promise<KioskBootstrapConfig> {
   return kioskFetch<KioskBootstrapConfig>('/api/kiosk/bootstrap', { method: 'POST' })
 }
 
-export function verifyKioskAdminPin(adminPin: string): Promise<{
+export function verifyKioskAdminPin(adminPin: string, credentials?: KioskCredentials): Promise<{
   ok: boolean
   device_code: string
   clinic_name: string
   today_count: number
   total_count: number
 }> {
-  return kioskFetch('/api/kiosk/admin/verify', { method: 'POST', adminPin })
+  return kioskFetch('/api/kiosk/admin/verify', { method: 'POST', adminPin, kioskCredentials: credentials })
 }
 
 export function updateKioskCalibration(
