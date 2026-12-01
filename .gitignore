@@ -41,3 +41,9 @@ ml/models/
 *.webm
 *.mp4
 
+# Local submission materials and generated deployment artifacts
+/ZAKOVAT_2026_TOPSHIRISH/
+/ZAKOVAT_2026_SARALASH_TOPSHIRISH_PAKETI.md
+/face_landmarker.task
+/kiosk/kiosk-server2-release-*.zip
+

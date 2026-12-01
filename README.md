@@ -36,3 +36,7 @@ cd ../kiosk && npm test && npm run build
 Admin paneli `/admin` manzilida ochiladi. Jins ko‘rsatkichi foydalanuvchi o‘zi kiritgan qiymatdan olinadi; kiritilmagan profillar alohida sanaladi. Tekshiruvchi bemor kartasini faqat tegishli ruxsat bilan ko‘radi. Admin AI bo‘limi mahalliy jamlangan xulosani beradi; tashqi AI uzatishi alohida `ADMIN_AI_EXTERNAL_ENABLED=true` sozlamasisiz o‘chiq.
 
 Sayt build va prerender tafsilotlari [`web/README.md`](web/README.md) da. Haqiqiy iPad ekran, mikrofon va QR skanerlash sinovi klinikadagi qurilmada alohida o‘tkazilishi kerak.
+
+## Qurilma serveri holati
+
+2026-yil 30-noyabrda qurilma serveridagi `/api/` proksi asosiy APIga ulandi. Tashqi `GET /api/health` JSON bilan javob berdi; qurilma kalitisiz bootstrap so‘rovi kutilganidek `401` qaytardi. Qurilma ID va kalitini asosiy API bilan moslashtirish hamda iPaddagi yakuniy test hali bajarilishi kerak. Joylash va tekshiruv tafsilotlari [`kiosk/DEPLOY_SERVER2.md`](kiosk/DEPLOY_SERVER2.md) va [`kiosk/SERVER1_AUTH_HANDOFF.md`](kiosk/SERVER1_AUTH_HANDOFF.md) da.
