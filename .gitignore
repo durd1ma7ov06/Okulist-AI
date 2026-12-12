@@ -1,12 +1,15 @@
-# Env
+# Maxfiy qiymatlar
 .env
 .env.local
 .env.*.local
 
+# Server kalitlari va operator eslatmalari (faqat shu kompyuterda)
+*.pem
+SERVER_VA_LOYIHA_TAHLILI.md
+
 # Python
 __pycache__/
 *.py[cod]
-*.pyo
 .venv/
 venv/
 .pytest_cache/
@@ -17,33 +20,22 @@ venv/
 *.sqlite3
 *.sqlite3-*
 
-# Node / Web
+# Node
 node_modules/
-web/dist/
-web/dist-ssr/
 **/dist/
+**/dist-ssr/
 *.tsbuildinfo
-web/.vite/
+.vite/
 *.log
 
-# Local infrastructure credentials and operator notes
-*.pem
-Bot_sayt_server/
-Qurilma server/
-parol prilojeniye
-
-# ML / Data
-ml/data/raw/
-ml/models/
+# Katta yoki generatsiya qilinadigan fayllar
 *.onnx
 *.wav
 *.mp3
+# Qurilma va sayt ovozli yo'riqnomalari repoda saqlanadi
+!qurilma/public/audio/**/*.mp3
+!sayt-va-bot/web/public/audio/**/*.mp3
 *.webm
 *.mp4
-
-# Local submission materials and generated deployment artifacts
-/ZAKOVAT_2026_TOPSHIRISH/
-/ZAKOVAT_2026_SARALASH_TOPSHIRISH_PAKETI.md
 /face_landmarker.task
-/kiosk/kiosk-server2-release-*.zip
-
+/.deploy/
