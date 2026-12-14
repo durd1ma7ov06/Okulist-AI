@@ -3,6 +3,8 @@ import {
   createInitialFilterState,
   evaluateFaceFrame,
   getSharedFaceLandmarker,
+  nextCropRegion,
+  type CropRegion,
   type EyeCoverGuardStatus,
   type EyeGuardReading,
 } from '../lib/faceEyeGuard'
@@ -45,12 +47,14 @@ export function useFaceEyeGuard({
     let stream: MediaStream | null = null
     let timerId: number | null = null
 
-    const sampleW = 160
-    const sampleH = 120
+    // Tahlil yuz atrofidan kesilgan kvadratda bajariladi (1,5 m da ko'z butun kadrda 2–3 px edi)
+    const CROP_CANVAS_PX = 320
     const canvas = document.createElement('canvas')
-    canvas.width = sampleW
-    canvas.height = sampleH
+    canvas.width = CROP_CANVAS_PX
+    canvas.height = CROP_CANVAS_PX
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    let crop: CropRegion | null = null
+    let missCount = 0
 
     async function start() {
       // Kamera modeldan alohida, darhol yoqiladi: ruxsat so'rovi va ko'rinish kutib qolmaydi.
@@ -58,7 +62,8 @@ export function useFaceEyeGuard({
       let media: MediaStream
       try {
         media = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
+          // Yuqori sifat: uzoqdan ham ko'z ajralib ko'rinsin (kesish shu kadrdan olinadi)
+          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
         })
       } catch (err) {
         console.warn('[faceEyeGuard] kamera ochilmadi:', err)
@@ -78,17 +83,27 @@ export function useFaceEyeGuard({
         const landmarker = await getSharedFaceLandmarker()
         if (cancelled) return
         timerId = window.setInterval(() => {
-          if (cancelled || !ctx || !videoRef.current || videoRef.current.readyState < 2) return
+          const video = videoRef.current
+          if (cancelled || !ctx || !video || video.readyState < 2) return
+          const vw = video.videoWidth
+          const vh = video.videoHeight
+          if (!vw || !vh) return
           try {
+            if (!crop) crop = nextCropRegion(null, null, vw, vh, 0)
+            ctx.drawImage(video, crop.x, crop.y, crop.size, crop.size, 0, 0, CROP_CANVAS_PX, CROP_CANVAS_PX)
             const next = evaluateFaceFrame(
               landmarker,
-              videoRef.current,
+              canvas,
               ctx,
-              sampleW,
-              sampleH,
+              CROP_CANVAS_PX,
+              CROP_CANVAS_PX,
               requiredCoveredEye,
               filterRef.current,
+              { cropPx: crop.size, frameWidthPx: vw },
             )
+            const face = filterRef.current.faceBox
+            missCount = face ? 0 : missCount + 1
+            crop = nextCropRegion(crop, face, vw, vh, missCount)
             setReading(next)
           } catch {
             // ignore transient frame errors

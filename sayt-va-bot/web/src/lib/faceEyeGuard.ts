@@ -31,6 +31,75 @@ export interface EyeGuardFilterState {
   candidateStatus: EyeCoverGuardStatus
   candidateCount: number
   distanceCm: number | null
+  /** Oxirgi kadrdagi yuz chegarasi (tahlil qilingan kesim ichida, 0–1) — kesimni kuzatish uchun */
+  faceBox: FaceBox | null
+}
+
+export interface FaceBox {
+  x0: number
+  y0: number
+  x1: number
+  y1: number
+}
+
+/** Kamera kadridan kesib olinadigan kvadrat (video pikselida). */
+export interface CropRegion {
+  x: number
+  y: number
+  size: number
+}
+
+/** Kesim o'lchami yuz kengligidan shuncha katta: bosh qimirlasa ham yuz kesimdan chiqmaydi. */
+const CROP_FACE_SCALE = 2.6
+const CROP_MIN_PX = 160
+
+/**
+ * Keyingi kadr uchun kesim.
+ *
+ * Nega kerak: iPad old kamerasi juda keng burchakli. 1,5 m dan butun kadrda yuz ~20 px,
+ * ko'z 2–3 px bo'ladi — qovoq yoki kaftni ajratib bo'lmaydi. Yuz atrofini kesib,
+ * kattalashtirib tahlil qilsak, ko'z ~30–40 px bo'ladi.
+ *
+ * Yuz topilsa — kesim yuzga ergashadi (silliq). Topilmasa — navbat bilan qidiriladi:
+ * butun kadr (yaqin turganda) va markaz qismlari (uzoq turganda).
+ */
+export function nextCropRegion(
+  prev: CropRegion | null,
+  face: FaceBox | null,
+  videoW: number,
+  videoH: number,
+  missCount: number,
+): CropRegion {
+  const full = Math.min(videoW, videoH)
+  // O'lcham chegaralanganda ham markaz saqlanadi (aks holda kesim yuzdan surilib ketadi)
+  const clamp = (c: CropRegion): CropRegion => {
+    const size = Math.round(Math.max(Math.min(CROP_MIN_PX, full), Math.min(full, c.size)))
+    const cx = c.x + c.size / 2
+    const cy = c.y + c.size / 2
+    return {
+      size,
+      x: Math.max(0, Math.min(videoW - size, cx - size / 2)),
+      y: Math.max(0, Math.min(videoH - size, cy - size / 2)),
+    }
+  }
+  if (face && prev) {
+    const fw = (face.x1 - face.x0) * prev.size
+    const fh = (face.y1 - face.y0) * prev.size
+    const cx = prev.x + ((face.x0 + face.x1) / 2) * prev.size
+    const cy = prev.y + ((face.y0 + face.y1) / 2) * prev.size
+    const target = Math.max(fw, fh) * CROP_FACE_SCALE
+    // Silliqlash: kesim sakramasin (landmarker kuzatuvi uzilmaydi)
+    const size = prev.size * 0.6 + target * 0.4
+    const pcx = prev.x + prev.size / 2
+    const pcy = prev.y + prev.size / 2
+    const ncx = pcx * 0.5 + cx * 0.5
+    const ncy = pcy * 0.5 + cy * 0.5
+    return clamp({ size, x: ncx - size / 2, y: ncy - size / 2 })
+  }
+  // Qidiruv: butun balandlik (markaz), markazning 60% va 35% i — navbat bilan
+  const fractions = [1, 0.6, 0.35]
+  const size = full * fractions[missCount % fractions.length]
+  return clamp({ size, x: (videoW - size) / 2, y: (videoH - size) / 2 })
 }
 
 export function createInitialFilterState(): EyeGuardFilterState {
@@ -43,6 +112,7 @@ export function createInitialFilterState(): EyeGuardFilterState {
     candidateStatus: 'initializing',
     candidateCount: 0,
     distanceCm: null,
+    faceBox: null,
   }
 }
 
@@ -227,14 +297,16 @@ export function classifyEyeClosure(s: EyeClosureSignals): { leftClosed: boolean;
  */
 export function evaluateFaceFrame(
   landmarker: FaceLandmarker,
-  video: HTMLVideoElement,
+  /** Yuz atrofidan kesib, kattalashtirilgan kadr (useFaceEyeGuard tayyorlaydi) */
+  source: HTMLCanvasElement,
   canvasCtx: CanvasRenderingContext2D,
   sampleW: number,
   sampleH: number,
   requiredCoveredEye: 'OD' | 'OS',
   filter: EyeGuardFilterState,
+  /** Kesim o'lchami va kamera kadri kengligi (video pikselida) — masofani hisoblash uchun */
+  geometry: { cropPx: number; frameWidthPx: number },
 ): EyeGuardReading {
-  canvasCtx.drawImage(video, 0, 0, sampleW, sampleH)
   const frame = canvasCtx.getImageData(0, 0, sampleW, sampleH).data
   let lumTotal = 0
   for (let i = 0; i < frame.length; i += 16) {
@@ -243,8 +315,19 @@ export function evaluateFaceFrame(
   const avgLum = lumTotal / (frame.length / 16)
   const brightnessOk = avgLum >= 36
 
-  const result = landmarker.detectForVideo(video, performance.now())
+  const result = landmarker.detectForVideo(source, performance.now())
   const landmarks = result.faceLandmarks?.[0]
+  filter.faceBox = null
+  if (landmarks && landmarks.length >= 468) {
+    let x0 = 1, y0 = 1, x1 = 0, y1 = 0
+    for (const p of landmarks) {
+      if (p.x < x0) x0 = p.x
+      if (p.x > x1) x1 = p.x
+      if (p.y < y0) y0 = p.y
+      if (p.y > y1) y1 = p.y
+    }
+    filter.faceBox = { x0, y0, x1, y1 }
+  }
   if (!landmarks || landmarks.length < 468) {
     const status = applyHysteresis(filter, 'no_face', 3)
     return {
@@ -337,10 +420,10 @@ export function evaluateFaceFrame(
         ? Math.abs(leftCenter.x - noseBridge.x) * 2
         : eyeSpan
 
-  const ipdPx = rawIpdNorm * (video.videoWidth || 480)
-  const focalPx = 0.88 * (video.videoWidth || 480)
+  const ipdPx = rawIpdNorm * geometry.cropPx
+  const focalPx = 0.88 * geometry.frameWidthPx
   if (ipdPx > 8) {
-    const rawCm = Math.max(25, Math.min(140, Math.round((6.3 * focalPx) / ipdPx)))
+    const rawCm = Math.max(25, Math.min(300, Math.round((6.3 * focalPx) / ipdPx)))
     filter.distanceCm =
       filter.distanceCm === null ? rawCm : Math.round(filter.distanceCm * 0.72 + rawCm * 0.28)
   }

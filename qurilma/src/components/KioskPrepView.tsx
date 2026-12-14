@@ -211,11 +211,11 @@ export function KioskPrepView({
           <h2 className="font-display text-3xl font-extrabold leading-tight text-[#14243A]">
             {isOD
               ? isRu
-                ? 'Приготовьтесь: закройте ЛЕВЫЙ глаз'
-                : 'Testga tayyorlaning: CHAP ko‘zingizni yoping'
+                ? 'Приготовьтесь: прикройте ЛЕВЫЙ глаз ладонью'
+                : 'Testga tayyorlaning: CHAP ko‘zingizni kaft bilan yoping'
               : isRu
-                ? 'Теперь закройте ПРАВЫЙ глаз'
-                : 'Endi O‘NG ko‘zingizni yoping'}
+                ? 'Теперь прикройте ПРАВЫЙ глаз ладонью'
+                : 'Endi O‘NG ko‘zingizni kaft bilan yoping'}
           </h2>
 
           <p className="text-lg font-medium text-[var(--muted)]">
@@ -337,8 +337,8 @@ export function KioskPrepView({
               >
                 {reading.status === 'ok'
                   ? isRu
-                    ? `✅ Нужный глаз прикрыт${reading.distanceCm ? ` · ~${reading.distanceCm} см` : ''}`
-                    : `✅ Kerakli ko‘z yopildi${reading.distanceCm ? ` · ~${reading.distanceCm} sm` : ''}`
+                    ? '✅ Нужный глаз прикрыт'
+                    : '✅ Kerakli ko‘z yopildi'
                   : reading.status === 'turn_straight'
                     ? isRu
                       ? '↔️ Держите голову прямо перед камерой'
@@ -480,7 +480,7 @@ export function KioskPrepView({
       </motion.div>
 
       <div className="text-center text-xs text-[var(--muted)]">
-        {isRu ? 'Не надавливайте на закрытый глаз.' : 'Yopiq ko‘z qovog‘ini qattiq bosmang.'}
+        {isRu ? 'Прикройте ладонью, глаз под ней не зажмуривайте.' : 'Kaft bilan to‘sing, ostidagi ko‘zni qattiq yummang.'}
       </div>
     </div>
   )

@@ -92,3 +92,34 @@ describe("kaft bilan to'silgan ko'z (yorug'lik nisbiy)", () => {
     expect(r).toEqual({ leftClosed: false, rightClosed: false })
   })
 })
+
+import { nextCropRegion } from './faceEyeGuard'
+
+describe('yuz kesimini kuzatish', () => {
+  it("yuz topilmasa — butun kadr va markaz qismlari navbat bilan qidiriladi", () => {
+    const sizes = [0, 1, 2, 3].map((m) => nextCropRegion(null, null, 1280, 720, m).size)
+    expect(sizes).toEqual([720, 432, 252, 720])
+    const c = nextCropRegion(null, null, 1280, 720, 0)
+    expect(c.x).toBe(280) // markazda
+  })
+
+  it("1,5 m dagi kichik yuzga kesim yaqinlashadi (ko'z kattalashadi)", () => {
+    let crop = nextCropRegion(null, null, 1280, 720, 0) // 720 px
+    // yuz butun kadrda ~40 px: kesim ichida 40/720
+    for (let i = 0; i < 12; i++) {
+      const faceNorm = 40 / crop.size
+      const cx = (640 - crop.x) / crop.size
+      const cy = (360 - crop.y) / crop.size
+      crop = nextCropRegion(crop, { x0: cx - faceNorm / 2, y0: cy - faceNorm / 2, x1: cx + faceNorm / 2, y1: cy + faceNorm / 2 }, 1280, 720, 0)
+    }
+    expect(crop.size).toBeLessThan(200) // 720 → ~160: yuz 320 px kanvasda ~80 px bo'ladi
+    expect(Math.abs(crop.x + crop.size / 2 - 640)).toBeLessThan(2)
+  })
+
+  it('kesim kadrdan chiqib ketmaydi', () => {
+    const c = nextCropRegion({ x: 1200, y: 650, size: 200 }, { x0: 0.8, y0: 0.8, x1: 1, y1: 1 }, 1280, 720, 0)
+    expect(c.x + c.size).toBeLessThanOrEqual(1280)
+    expect(c.y + c.size).toBeLessThanOrEqual(720)
+    expect(c.x).toBeGreaterThanOrEqual(0)
+  })
+})
