@@ -243,7 +243,7 @@ export function KioskPrepView({
                 >
                   <span className="text-sm font-extrabold">{isRu ? 'Сивцев–Головин' : 'Sivtsev–Golovin'}</span>
                   <span className={`text-xs font-semibold ${alphabet === 'sivtsev' ? 'text-white/85' : 'text-[var(--muted)]'}`}>
-                    Ш Б М Н К Ы
+                    Ш Б М Н К
                   </span>
                 </button>
                 <button

@@ -3,6 +3,8 @@ import {
   calcOptotypeHeightPx,
   GOLOVIN_DECIMALS,
   LOGMAR_ROWS,
+  SIVTSEV_LETTERS,
+  generateRowLetters,
   logMarToDecimal,
   logMarToSnellen,
 } from './optotype'
@@ -25,6 +27,13 @@ describe('Kiosk optotype & staircase clinical math', () => {
     expect(LOGMAR_ROWS.map(logMarToDecimal)).toEqual(GOLOVIN_DECIMALS)
     expect(LOGMAR_ROWS[0]).toBe(1)
     expect(LOGMAR_ROWS[9]).toBe(0)
+  })
+
+  it("ovozli test harflari: «i» deb aytiladigan Ы va И ekranda chiqmaydi", () => {
+    expect(SIVTSEV_LETTERS).toEqual(['Ш', 'Б', 'М', 'Н', 'К'])
+    const many = generateRowLetters(500, undefined, 'sivtsev')
+    expect(many.some((l) => l === 'Ы')).toBe(false)
+    expect(many.every((l, i) => i === 0 || l !== many[i - 1])).toBe(true)
   })
 })
 

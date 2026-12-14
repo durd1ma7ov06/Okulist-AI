@@ -69,6 +69,9 @@ function eyeAllowsAnswer(status: string): boolean {
   return status === 'ok' || status === 'unavailable' || status === 'initializing'
 }
 
+/** Ovozda adashadigan harflar juftligi (aytilishi yaqin) */
+const CONFUSABLE_BY_VOICE: Partial<Record<OptotypeLetter, OptotypeLetter>> = { 'Н': 'М', 'М': 'Н' }
+
 type EyeGuardWarning = 'both_open' | 'wrong_eye' | 'no_face' | 'turn_straight'
 const EYE_WARNING_DELAY_MS = 300
 const FACE_WARNING_DELAY_MS = 1500
@@ -255,8 +258,11 @@ export function KioskVisionTestView({
     [alphabet, currentLetter, eye, isRu, onComplete, staircase],
   )
 
+  // Н va М aytilishi juda yaqin ("en" / "em"): ovoz shu juftlikni adashtirsa, birinchi marta
+  // xato yozilmaydi — qayta so'raladi. Xodim tugmasi va klaviatura bunga kirmaydi.
+  const confusedTrialRef = useRef<number | null>(null)
   const handleVoiceCommand = useCallback(
-    (label: string) => {
+    (label: string, fromVoice = false) => {
       if (completedRef.current || pausedRef.current || advancingRef.current) return
       if (!eyeAllowsAnswer(eyeStatusRef.current)) return
       if (label === 'STOP') {
@@ -272,9 +278,24 @@ export function KioskVisionTestView({
         recordTrialOutcome(false, 'CANNOT_SEE')
         return
       }
-      recordTrialOutcome(label.toUpperCase() === currentLetter, label.toUpperCase())
+      const heard = label.toUpperCase()
+      if (
+        fromVoice &&
+        heard !== currentLetter &&
+        CONFUSABLE_BY_VOICE[currentLetter] === heard &&
+        confusedTrialRef.current !== staircase.totalShown
+      ) {
+        confusedTrialRef.current = staircase.totalShown
+        markKioskActivity()
+        setTimeLeft(TRIAL_TIMEOUT_SECONDS)
+        playCue('ready')
+        setFeedbackText(isRu ? 'Не расслышал — повторите чётче' : 'Aniq eshitilmadi — qayta, aniqroq ayting')
+        window.setTimeout(() => setFeedbackText((t) => (t && t.startsWith(isRu ? 'Не расслышал' : 'Aniq eshitilmadi') ? null : t)), 1600)
+        return
+      }
+      recordTrialOutcome(heard === currentLetter, heard)
     },
-    [currentLetter, recordTrialOutcome],
+    [currentLetter, isRu, recordTrialOutcome, staircase.totalShown],
   )
 
   const voice = useVoiceCommand({
@@ -286,7 +307,7 @@ export function KioskVisionTestView({
     enabled: !completedRef.current,
     listening: !paused,
     retryKey: micRetryKey,
-    onCommand: handleVoiceCommand,
+    onCommand: (label) => handleVoiceCommand(label, true),
   })
 
   useEffect(() => {
@@ -353,7 +374,7 @@ export function KioskVisionTestView({
       )}
       {isEyeDebugEnabled() && (
         <div className="mb-1 rounded-lg bg-slate-900 px-3 py-1 font-mono text-[11px] text-slate-100">
-          holat {eyeGuard.reading.status} • mikrofon {voice.state}
+          holat {eyeGuard.reading.status} • mikrofon {voice.state} • eshitildi «{voice.lastTranscript || '—'}» → {voice.lastLabel ?? '—'}
           {eyeGuard.reading.debug &&
             (['left', 'right'] as const).map((side) => {
               const d = eyeGuard.reading.debug!

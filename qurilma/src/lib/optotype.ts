@@ -11,10 +11,12 @@ export const LOGMAR_ROWS: number[] = GOLOVIN_DECIMALS.map((d) => Number((-Math.l
 
 export const OPTOTYPE_LETTERS: OptotypeLetter[] = ['A', 'O', 'U', 'K', 'L', 'T', 'Z', 'R', 'N', 'D']
 /**
- * Golovin–Sivtsev harflari. Jadvaldagi 7-harf «И» ataylab qo'shilmagan: o'zbek tilida «Ы» ham
- * «i» deb aytiladi va ovoz orqali ikkalasini ajratib bo'lmaydi (noto'g'ri «xato» ko'payardi).
+ * Golovin–Sivtsev harflari (ovozli test uchun 5 tasi).
+ * Jadvaldagi «И» va «Ы» ataylab ko'rsatilmaydi: ikkalasi ham «i» deb aytiladi — bitta qisqa
+ * unli, uni ovoz tanish tizimlari (Whisper, Gemini, brauzer) ko'pincha umuman eshitmaydi.
+ * Lug'atda «Ы» qoladi (server bilan bir xil fayl), lekin ekranda chiqmaydi.
  */
-export const SIVTSEV_LETTERS: SivtsevLetter[] = ['Ш', 'Б', 'М', 'Н', 'К', 'Ы']
+export const SIVTSEV_LETTERS: SivtsevLetter[] = ['Ш', 'Б', 'М', 'Н', 'К']
 
 export const MAX_TRIALS_PER_ROW = 5
 /** Test 0.3 qatoridan boshlanadi: 0.1–0.2 qatorlarni deyarli hamma ko'radi, ular faqat vaqt oladi. */
