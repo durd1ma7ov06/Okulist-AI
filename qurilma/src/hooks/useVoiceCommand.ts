@@ -63,6 +63,18 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstanceLike) |
 const BROWSER_DEDUP_MS = 1500
 /** Oraliq (interim) natija shuncha vaqt o'zgarmasa qabul qilinadi. */
 const INTERIM_STABLE_MS = 350
+/**
+ * Javobdan keyin mikrofon shuncha vaqt eshitmaydi. Test ekrani natijani 780 ms ko'rsatadi,
+ * shuning uchun bundan qisqa: keyingi harf chiqishi bilan eshitish tayyor bo'ladi.
+ */
+const POST_ANSWER_COOLDOWN_MS = 650
+/** Ovoz boshlanishi/davomi chegaralari (RMS, 16 kHz). Eski qiymatlar: start ≥0.018 (×2.6 shovqin), davom ≥0.013. */
+const VAD_START_MIN = 0.015
+const VAD_START_MAX = 0.05
+const VAD_CONTINUE_MIN = 0.011
+const VAD_CONTINUE_MAX = 0.035
+/** Brauzer tanish tizimining qayta urinib bo'lmaydigan xatolari (ruxsat yo'q, mikrofon band). */
+const FATAL_SR_ERRORS = new Set(['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'])
 
 /** Resample arbitrary AudioContext sampleRate buffer cleanly down to 16 kHz mono. */
 function downsampleTo16k(input: Float32Array, inputSampleRate: number): Float32Array {
@@ -288,7 +300,7 @@ export function useVoiceCommand({
                 const mapped = mapTranscriptToCommand(transcript)
                 if (!mapped) continue
                 if (item.isFinal) {
-                  accept(mapped, alt?.confidence ?? 0.85, 'browser', transcript, 900)
+                  accept(mapped, alt?.confidence ?? 0.85, 'browser', transcript, POST_ANSWER_COOLDOWN_MS)
                   return
                 }
                 // iPad Safari uzluksiz rejimda "final" ni kech beradi: qisqa oraliq natija
@@ -298,15 +310,22 @@ export function useVoiceCommand({
                     if (cancelled || !enabledRef.current || isKioskSpeaking()) return
                     if (Date.now() < cooldownUntilRef.current) return
                     if (Date.now() - acceptedAtRef.current < BROWSER_DEDUP_MS) return
-                    accept(mapped, (alt?.confidence ?? 0.8) * 0.95, 'browser', transcript, 900)
+                    accept(mapped, (alt?.confidence ?? 0.8) * 0.95, 'browser', transcript, POST_ANSWER_COOLDOWN_MS)
                   }, INTERIM_STABLE_MS)
                 }
                 return
               }
             }
-            rec.onerror = () => {}
+            let srFatal = false
+            rec.onerror = (ev) => {
+              const code = ev?.error || 'unknown'
+              // iPad Safari mikrofonni bir vaqtda ikki joyda ishlatishda xato berishi mumkin:
+              // jim yutmaymiz, sababini konsolga yozamiz. Server orqali tanish ishlashda davom etadi.
+              if (code !== 'no-speech' && code !== 'aborted') console.warn('[voice] brauzer tanishi xatosi:', code)
+              if (FATAL_SR_ERRORS.has(code)) srFatal = true
+            }
             rec.onend = () => {
-              if (!cancelled && enabledRef.current) {
+              if (!cancelled && enabledRef.current && !srFatal) {
                 setTimeout(startSR, 250)
               }
             }
@@ -352,10 +371,18 @@ export function useVoiceCommand({
         let silenceAfterSpeech = 0
         let noiseFloor = 0.012
         let utteranceStartedAt = 0
+        // Server javob berguncha aytilgan gap yo'qolmaydi: oxirgisi saqlanadi va
+        // server oldingi gapni tanimasa, darhol shu yuboriladi.
+        let pendingUtterance: { samples: Float32Array; startedAt: number } | null = null
 
-        const dispatchWavUtterance = async (samples: Float32Array, startedAt: number) => {
-          if (cancelled || !enabledRef.current || inFlightServerRef.current) return
+        const dispatchWavUtterance = async (samples: Float32Array, startedAt: number): Promise<void> => {
+          if (cancelled || !enabledRef.current) return
+          if (inFlightServerRef.current) {
+            pendingUtterance = { samples, startedAt }
+            return
+          }
           inFlightServerRef.current = true
+          let accepted = false
           setState('processing')
           try {
             const wavBlob = encodeWav16k(samples)
@@ -377,7 +404,8 @@ export function useVoiceCommand({
 
             const resolved = normalizeServerLabel(res.label, res.raw_transcript || '')
             if (resolved) {
-              accept(resolved, res.confidence || 0.85, 'server_stt', res.raw_transcript || resolved, 850)
+              accepted = true
+              accept(resolved, res.confidence || 0.85, 'server_stt', res.raw_transcript || resolved, POST_ANSWER_COOLDOWN_MS)
             } else if ((res.raw_transcript || '').trim().length > 0) {
               setState('unrecognized')
               setTimeout(() => {
@@ -392,6 +420,13 @@ export function useVoiceCommand({
             if (!cancelled && enabledRef.current) setState('listening')
           } finally {
             inFlightServerRef.current = false
+            const next = pendingUtterance
+            pendingUtterance = null
+            // Javob qabul qilingan bo'lsa, kutish paytidagi gap — o'sha harfning takrori:
+            // yuborilsa, keyingi harfga noto'g'ri javob bo'lib qolardi. Shuning uchun tashlanadi.
+            if (next && !accepted && acceptedAtRef.current < next.startedAt && !cancelled && enabledRef.current) {
+              void dispatchWavUtterance(next.samples, next.startedAt)
+            }
           }
         }
 
@@ -407,7 +442,7 @@ export function useVoiceCommand({
           setMicLevel(Math.min(1, rms * 11))
 
           // Echo guard while Kiosk TTS prompt is playing or during post-answer cooldown
-          if (isKioskSpeaking() || Date.now() < cooldownUntilRef.current || inFlightServerRef.current) {
+          if (isKioskSpeaking() || Date.now() < cooldownUntilRef.current) {
             speechActive = false
             speechOnsetFrames = 0
             activeChunks = []
@@ -429,7 +464,8 @@ export function useVoiceCommand({
             combined.set(pcm16, keepFromPre)
             preRoll = combined
 
-            const startThreshold = Math.max(0.018, noiseFloor * 2.6)
+            // 1,5 m masofadan gapirilgani uchun sezgirroq; shovqinda chegara cheksiz o'smaydi (aks holda past ovoz eshitilmaydi)
+            const startThreshold = Math.min(VAD_START_MAX, Math.max(VAD_START_MIN, noiseFloor * 2.2))
             if (rms > startThreshold) {
               speechOnsetFrames++
               if (speechOnsetFrames >= 2) {
@@ -450,7 +486,7 @@ export function useVoiceCommand({
           activeChunks.push(new Float32Array(pcm16))
           activeLength += pcm16.length
 
-          const continueThreshold = Math.max(0.013, noiseFloor * 1.8)
+          const continueThreshold = Math.min(VAD_CONTINUE_MAX, Math.max(VAD_CONTINUE_MIN, noiseFloor * 1.6))
           if (rms < continueThreshold) {
             silenceAfterSpeech += pcm16.length
           } else {

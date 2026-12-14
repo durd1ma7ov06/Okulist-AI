@@ -6,7 +6,7 @@ interface BrandMarkProps {
 export function BrandMark({ size = 44, className = '' }: BrandMarkProps) {
   return (
     <img
-      src="/logo.png"
+      src="/logo-192.png"
       alt="Okulist AI logo"
       width={size}
       height={size}

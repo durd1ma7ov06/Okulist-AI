@@ -194,14 +194,18 @@ export function App() {
 
   const refreshUserOverview = useCallback(async (profId?: string) => {
     try {
+      // Profil ID oldindan ma'lum bo'lsa, ikkala so'rov parallel ketadi (server uzoqda: har so'rov ~1 s).
+      const exercisesEarly = profId ? getEyeExercises(profId).catch(() => null) : null
       const ov = await getMeOverview()
       setMeOverview(ov)
       setCurrentUser(ov.user)
       setProfiles(ov.profiles)
-      const targetProf = profId || ov.profiles[0]?.id
-      if (targetProf) {
-        const ex = await getEyeExercises(targetProf)
-        setExerciseSummary(ex)
+      if (exercisesEarly) {
+        const ex = await exercisesEarly
+        if (ex) setExerciseSummary(ex)
+      } else if (ov.profiles[0]?.id) {
+        // Ekranni kuttirmaymiz: mashqlar statistikasi fonda keladi
+        getEyeExercises(ov.profiles[0].id).then(setExerciseSummary).catch(() => undefined)
       }
     } catch {
       // ignore offline
@@ -251,7 +255,8 @@ export function App() {
             const defId = ov.profiles[0]?.id ?? ''
             setSelectedProfileId(defId)
             if (defId) {
-              setExerciseSummary(await getEyeExercises(defId).catch(() => null))
+              // Bosh sahifa mashqlar statistikasini kutmasdan ochiladi
+              getEyeExercises(defId).then(setExerciseSummary).catch(() => undefined)
             }
             setIsOffline(false)
             return

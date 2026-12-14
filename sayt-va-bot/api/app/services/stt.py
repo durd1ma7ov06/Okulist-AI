@@ -6,6 +6,8 @@ import time
 import wave
 from dataclasses import dataclass
 
+import logging
+
 import av
 import httpx
 import numpy as np
@@ -14,6 +16,29 @@ from app.config import get_settings
 from app.services.vocab import match_vocab
 
 _whisper_model = None
+logger = logging.getLogger("okulist.stt")
+
+# Gemini ishlamasa (kalit, kvota, model nomi), har so'rovda 2,6 s behuda kutilmasin:
+# ketma-ket GEMINI_MAX_FAILS xatodan keyin GEMINI_COOLDOWN_S davomida Gemini chetlab o'tiladi.
+GEMINI_MAX_FAILS = 3
+GEMINI_COOLDOWN_S = 600.0
+_gemini_state = {"fails": 0, "skip_until": 0.0}
+
+
+def gemini_available(now: float | None = None) -> bool:
+    return (now if now is not None else time.monotonic()) >= _gemini_state["skip_until"]
+
+
+def _gemini_record(ok: bool, reason: str = "") -> None:
+    if ok:
+        _gemini_state["fails"] = 0
+        return
+    _gemini_state["fails"] += 1
+    logger.warning("Gemini harf tanish xatosi (%s/%s): %s", _gemini_state["fails"], GEMINI_MAX_FAILS, reason)
+    if _gemini_state["fails"] >= GEMINI_MAX_FAILS:
+        _gemini_state["skip_until"] = time.monotonic() + GEMINI_COOLDOWN_S
+        _gemini_state["fails"] = 0
+        logger.warning("Gemini %d s ga o'chirildi; faqat Whisper ishlaydi", int(GEMINI_COOLDOWN_S))
 
 
 def preload_whisper_model() -> None:
@@ -166,6 +191,8 @@ def _gemini_classify_letter(wav_bytes: bytes, vocab_name: str, settings) -> tupl
     try:
         resp = httpx.post(url, json=payload, timeout=2.6)
         if resp.status_code != 200:
+            # Kalit URL ichida: uni logga yozmaymiz, faqat status va qisqa javob
+            _gemini_record(False, f"HTTP {resp.status_code}: {resp.text[:200]!r}")
             return None, ""
         data = resp.json()
         raw = (
@@ -175,13 +202,15 @@ def _gemini_classify_letter(wav_bytes: bytes, vocab_name: str, settings) -> tupl
             .get("text", "")
             .strip()
         )
+        _gemini_record(True)
         if not raw or "NONE" in raw.upper():
             return None, raw
         if "UNKNOWN" in raw.upper():
             return "unknown", raw
         m = match_vocab(raw, vocab_name)
         return m.label, raw
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - tarmoq/timeout/JSON xatosi
+        _gemini_record(False, f"{type(exc).__name__}: {str(exc)[:200]}")
         return None, ""
 
 
@@ -288,7 +317,7 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | Non
     padded_pcm = np.concatenate([pad, pcm, pad])
 
     settings = get_settings()
-    if vocab_name in ("letters", "sivtsev") and getattr(settings, "ai_api_key", ""):
+    if vocab_name in ("letters", "sivtsev") and getattr(settings, "ai_api_key", "") and gemini_available():
         wav_for_gemini = _pcm_to_wav_bytes(padded_pcm)
         gem_label, gem_raw = _gemini_classify_letter(wav_for_gemini, vocab_name, settings)
         if gem_label is not None:

@@ -116,6 +116,22 @@ function getVoiceStateMeta(
   }
 }
 
+type EyeGuardWarning = 'both_open' | 'wrong_eye' | 'no_face' | 'turn_straight'
+
+function eyeGuardWarningText(w: EyeGuardWarning, eye: 'OD' | 'OS', isRu: boolean): string {
+  const coverLeft = eye === 'OD'
+  if (w === 'wrong_eye') {
+    return coverLeft
+      ? isRu ? 'Закрыт не тот глаз! Прикройте левый глаз.' : 'Noto‘g‘ri ko‘z yopildi! Chap ko‘zingizni yoping.'
+      : isRu ? 'Закрыт не тот глаз! Прикройте правый глаз.' : 'Noto‘g‘ri ko‘z yopildi! O‘ng ko‘zingizni yoping.'
+  }
+  if (w === 'no_face') return isRu ? 'Лицо не видно: смотрите в камеру.' : 'Yuzingiz ko‘rinmayapti: kameraga qarang.'
+  if (w === 'turn_straight') return isRu ? 'Держите голову прямо.' : 'Boshni burmang, ekranga to‘g‘ri qarang.'
+  return coverLeft
+    ? isRu ? 'Прикройте левый глаз ладонью — тест продолжится.' : 'Chap ko‘zingizni kaft bilan yoping — test davom etadi.'
+    : isRu ? 'Прикройте правый глаз ладонью — тест продолжится.' : 'O‘ng ko‘zingizni kaft bilan yoping — test davom etadi.'
+}
+
 export function VisionTestView({
   lang,
   eye,
@@ -155,7 +171,9 @@ export function VisionTestView({
   )
   const completedRowsRef = useRef<RowTrialRecord[]>([])
   const currentTrialsRef = useRef<RowTrialRecord['trials']>([])
-  const [eyeGuardWarning, setEyeGuardWarning] = useState<'both_open' | 'wrong_eye' | null>(null)
+  const [eyeGuardWarning, setEyeGuardWarning] = useState<EyeGuardWarning | null>(null)
+  const eyeGuardWarningRef = useRef<EyeGuardWarning | null>(null)
+  eyeGuardWarningRef.current = eyeGuardWarning
 
   const eyeGuard = useFaceEyeGuard({
     enabled: true,
@@ -163,10 +181,12 @@ export function VisionTestView({
     intervalMs: 250,
   })
 
+  // Test paytida kerakli ko'z yopiq bo'lishi, yuz ko'rinib turishi shart: aks holda pauza.
   useEffect(() => {
     const s = eyeGuard.reading.status
-    if (s === 'both_open' || s === 'wrong_eye') {
-      const id = window.setTimeout(() => setEyeGuardWarning(s), 750)
+    if (s === 'both_open' || s === 'wrong_eye' || s === 'no_face' || s === 'turn_straight') {
+      const delay = s === 'both_open' || s === 'wrong_eye' ? 750 : 1500
+      const id = window.setTimeout(() => setEyeGuardWarning(s), delay)
       return () => window.clearTimeout(id)
     }
     setEyeGuardWarning(null)
@@ -247,6 +267,8 @@ export function VisionTestView({
   const submitAnswer = useCallback(
     (answer: string, timedOut = false, viaVoice = false) => {
       if (completedSentRef.current || advancingRef.current) return
+      // Ko'z ogohlantirishi paytida javob (ovoz yoki tugma) qabul qilinmaydi
+      if (eyeGuardWarningRef.current && !timedOut) return
       advancingRef.current = true
       const expected = String(items[trialIndex])
       const isCorrect = answer === expected
@@ -390,21 +412,10 @@ export function VisionTestView({
           role="alert"
           className="rounded-2xl border border-amber-500/45 bg-amber-500/15 px-4 py-2.5 text-center text-sm font-bold text-amber-800 dark:text-amber-200"
         >
-          {eyeGuardWarning === 'wrong_eye'
-            ? eye === 'OD'
-              ? isRu
-                ? 'Закрыт не тот глаз! Прикройте левый глаз.'
-                : 'Noto‘g‘ri ko‘z yopildi! Chap ko‘zingizni yoping.'
-              : isRu
-                ? 'Закрыт не тот глаз! Прикройте правый глаз.'
-                : 'Noto‘g‘ri ko‘z yopildi! O‘ng ko‘zingizni yoping.'
-            : eye === 'OD'
-              ? isRu
-                ? 'Пожалуйста, держите левый глаз прикрытым.'
-                : 'Iltimos, chap ko‘zingizni yopib turing.'
-              : isRu
-                ? 'Пожалуйста, держите правый глаз прикрытым.'
-                : 'Iltimos, o‘ng ko‘zingizni yopib turing.'}
+          <span className="mr-2 rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-extrabold uppercase text-white">
+            {isRu ? 'Пауза' : 'Test to‘xtatildi'}
+          </span>
+          {eyeGuardWarningText(eyeGuardWarning, eye, isRu)}
         </div>
       )}
 

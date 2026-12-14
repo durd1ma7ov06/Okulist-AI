@@ -44,6 +44,8 @@ const RED_FLAGS = [
   },
 ]
 
+const CAMERA_INIT_TIMEOUT_MS = 8000
+
 export function KioskPrepView({
   lang,
   eye,
@@ -67,6 +69,15 @@ export function KioskPrepView({
     intervalMs: 220,
   })
   const camActive = reading.status !== 'unavailable' && reading.status !== 'initializing'
+  // Kamera ishga tushguncha boshlab bo'lmaydi (aks holda tekshiruvsiz o'tib ketardi).
+  // 8 s ichida ishga tushmasa — kamerasiz davom etishga ruxsat, xodimga ko'rsatiladi.
+  const [camInitTimedOut, setCamInitTimedOut] = useState(false)
+  useEffect(() => {
+    if (reading.status !== 'initializing') return
+    const id = window.setTimeout(() => setCamInitTimedOut(true), CAMERA_INIT_TIMEOUT_MS)
+    return () => window.clearTimeout(id)
+  }, [reading.status])
+  const cameraGuardOff = reading.status === 'unavailable' || (reading.status === 'initializing' && camInitTimedOut)
   const brightnessOk = reading.brightnessOk
   const [usesGlasses, setUsesGlasses] = useState<boolean>(Boolean(initialUsesGlasses))
   const [alphabet, setAlphabet] = useState<LetterAlphabet>(initialAlphabet)
@@ -304,7 +315,14 @@ export function KioskPrepView({
             </div>
           )}
 
-          {reading.status !== 'unavailable' && (
+          {cameraGuardOff && (
+            <div className="rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-700">
+              {isRu
+                ? 'Камера недоступна: закрытие глаза не проверяется — сотрудник следит сам.'
+                : 'Kamera ishlamayapti: ko‘z yopilishi tekshirilmaydi — xodim o‘zi kuzatsin.'}
+            </div>
+          )}
+          {reading.status !== 'unavailable' && !cameraGuardOff && (
             <div className="space-y-2">
               <div
                 className={`rounded-xl border px-4 py-2.5 text-sm font-bold ${
@@ -365,6 +383,24 @@ export function KioskPrepView({
                   </span>
                 </div>
               )}
+              {import.meta.env.DEV && reading.debug && (
+                // Faqat lokal ishlab chiqishda: ko'z aniqlashni sozlash uchun xom ko'rsatkichlar
+                <div className="font-mono text-[11px] leading-snug text-slate-500">
+                  {(['left', 'right'] as const).map((side) => {
+                    const d = reading.debug!
+                    const blink = side === 'left' ? d.leftBlink : d.rightBlink
+                    const ear = side === 'left' ? d.leftEar : d.rightEar
+                    const std = side === 'left' ? d.leftStd : d.rightStd
+                    const mean = side === 'left' ? d.leftMean : d.rightMean
+                    return (
+                      <div key={side}>
+                        {side === 'left' ? 'CHAP' : 'O‘NG'} blink {blink.toFixed(2)} ear {ear.toFixed(3)} std{' '}
+                        {std.toFixed(1)} yorug‘ {(mean ?? 0).toFixed(0)}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -384,6 +420,7 @@ export function KioskPrepView({
               onClick={startTest}
               disabled={
                 busy ||
+                (reading.status === 'initializing' && !camInitTimedOut) ||
                 reading.status === 'both_open' ||
                 reading.status === 'wrong_eye' ||
                 reading.status === 'turn_straight' ||

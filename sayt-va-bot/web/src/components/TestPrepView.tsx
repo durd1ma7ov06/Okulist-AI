@@ -10,7 +10,8 @@ import {
   Smartphone,
   Sun,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { getSharedFaceLandmarker } from '../lib/faceEyeGuard'
 import type { LangCode, LetterAlphabet, SessionKind } from '../types'
 
 export interface PrepStartPayload {
@@ -41,6 +42,14 @@ export function TestPrepView({
   onStart,
   onBack,
 }: TestPrepViewProps) {
+  // Foydalanuvchi ko'rsatmani o'qiyotganda yuz aniqlash modeli fonda yuklanadi: test darhol boshlanadi
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      getSharedFaceLandmarker().catch(() => undefined)
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [])
+
   const isRu = lang === 'ru'
   const needsMic = sessionKind !== 'color'
 

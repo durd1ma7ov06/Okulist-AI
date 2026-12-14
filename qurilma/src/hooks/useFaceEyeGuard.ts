@@ -53,23 +53,30 @@ export function useFaceEyeGuard({
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
 
     async function start() {
+      // Kamera modeldan alohida, darhol yoqiladi: ruxsat so'rovi va ko'rinish kutib qolmaydi.
+      // Ruxsat berilmasa yoki kamera band bo'lsa — darhol 'unavailable'.
+      let media: MediaStream
       try {
-        const [landmarker, media] = await Promise.all([
-          getSharedFaceLandmarker(),
-          navigator.mediaDevices.getUserMedia({
-            video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
-          }),
-        ])
-        if (cancelled) {
-          media.getTracks().forEach((t) => t.stop())
-          return
-        }
-        stream = media
-        if (videoRef.current) {
-          videoRef.current.srcObject = media
-          await videoRef.current.play().catch(() => undefined)
-        }
-
+        media = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
+        })
+      } catch (err) {
+        console.warn('[faceEyeGuard] kamera ochilmadi:', err)
+        if (!cancelled) setReading((prev) => ({ ...prev, status: 'unavailable' }))
+        return
+      }
+      if (cancelled) {
+        media.getTracks().forEach((t) => t.stop())
+        return
+      }
+      stream = media
+      if (videoRef.current) {
+        videoRef.current.srcObject = media
+        await videoRef.current.play().catch(() => undefined)
+      }
+      try {
+        const landmarker = await getSharedFaceLandmarker()
+        if (cancelled) return
         timerId = window.setInterval(() => {
           if (cancelled || !ctx || !videoRef.current || videoRef.current.readyState < 2) return
           try {
@@ -87,10 +94,9 @@ export function useFaceEyeGuard({
             // ignore transient frame errors
           }
         }, intervalMs)
-      } catch {
-        if (!cancelled) {
-          setReading((prev) => ({ ...prev, status: 'unavailable' }))
-        }
+      } catch (err) {
+        console.warn('[faceEyeGuard] yuz modeli yuklanmadi:', err)
+        if (!cancelled) setReading((prev) => ({ ...prev, status: 'unavailable' }))
       }
     }
 

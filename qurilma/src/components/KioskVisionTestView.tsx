@@ -13,8 +13,11 @@ import {
   assessOptotypeRenderability,
   calcOptotypeHeightPx,
   checkRowEarlyOutcome,
-  decideNextStaircaseStep,
+  advanceStaircase,
   generateRowLetters,
+  initialStaircase,
+  trialsForPhase,
+  type StaircaseState,
   logMarToDecimal,
   logMarToSnellen,
 } from '../lib/optotype'
@@ -61,6 +64,33 @@ function voiceStatusLabel(state: VoiceStatusState, lastLabel: string | null, lan
   }
 }
 
+/** Javob faqat kerakli ko'z yopiq bo'lsa (yoki kamera umuman ishlamasa — xodim kuzatadi) qabul qilinadi. */
+function eyeAllowsAnswer(status: string): boolean {
+  return status === 'ok' || status === 'unavailable' || status === 'initializing'
+}
+
+type EyeGuardWarning = 'both_open' | 'wrong_eye' | 'no_face' | 'turn_straight'
+const EYE_WARNING_DELAY_MS = 300
+const FACE_WARNING_DELAY_MS = 1500
+
+function eyeGuardWarningText(w: EyeGuardWarning, eye: EyeCode, isRu: boolean): string {
+  const coverLeft = eye === 'OD'
+  if (w === 'wrong_eye') {
+    return coverLeft
+      ? isRu ? 'Закрыт не тот глаз! Прикройте левый глаз.' : 'Noto‘g‘ri ko‘z yopildi! Chap ko‘zingizni yoping.'
+      : isRu ? 'Закрыт не тот глаз! Прикройте правый глаз.' : 'Noto‘g‘ri ko‘z yopildi! O‘ng ko‘zingizni yoping.'
+  }
+  if (w === 'no_face') {
+    return isRu ? 'Лицо не видно: встаньте напротив экрана.' : 'Yuzingiz ko‘rinmayapti: ekran qarshisida turing.'
+  }
+  if (w === 'turn_straight') {
+    return isRu ? 'Держите голову прямо и смотрите на экран.' : 'Boshni burmang, ekranga to‘g‘ri qarang.'
+  }
+  return coverLeft
+    ? isRu ? 'Прикройте левый глаз ладонью — тест продолжится.' : 'Chap ko‘zingizni kaft bilan yoping — test davom etadi.'
+    : isRu ? 'Прикройте правый глаз ладонью — тест продолжится.' : 'O‘ng ko‘zingizni kaft bilan yoping — test davom etadi.'
+}
+
 export function KioskVisionTestView({
   lang,
   eye,
@@ -77,13 +107,14 @@ export function KioskVisionTestView({
 }: KioskVisionTestViewProps) {
   const isRu = lang === 'ru'
 
-  const [rowIdx, setRowIdx] = useState(START_ROW_INDEX)
+  const [staircase, setStaircase] = useState<StaircaseState>(() => initialStaircase(START_ROW_INDEX))
+  const rowIdx = staircase.rowIdx
+  const trialsThisRow = trialsForPhase(staircase.phase)
   const [trialIdx, setTrialIdx] = useState(0)
   const [rowLetters, setRowLetters] = useState<OptotypeLetter[]>(() =>
     generateRowLetters(MAX_TRIALS_PER_ROW, undefined, alphabet),
   )
   const [correctCount, setCorrectCount] = useState(0)
-  const [consecutiveFail, setConsecutiveFail] = useState(false)
   const [timeLeft, setTimeLeft] = useState(TRIAL_TIMEOUT_SECONDS)
   const [micRetryKey, setMicRetryKey] = useState(0)
   const [missesCount, setMissesCount] = useState(0)
@@ -92,30 +123,38 @@ export function KioskVisionTestView({
   const [feedbackPulse, setFeedbackPulse] = useState<'ok' | 'miss' | null>(null)
   const [feedbackText, setFeedbackText] = useState<string | null>(null)
   const advancingRef = useRef(false)
-  const [eyeGuardWarning, setEyeGuardWarning] = useState<'both_open' | 'wrong_eye' | null>(null)
+  const [eyeGuardWarning, setEyeGuardWarning] = useState<EyeGuardWarning | null>(null)
 
   const eyeGuard = useFaceEyeGuard({
     enabled: true,
     requiredCoveredEye: eye === 'OD' ? 'OS' : 'OD',
-    intervalMs: 250,
+    intervalMs: 150,
   })
+  // Javob kelgan lahzadagi ko'z holati: ogohlantirish banneri chiqishini kutmasdan tekshiriladi
+  const eyeStatusRef = useRef(eyeGuard.reading.status)
+  eyeStatusRef.current = eyeGuard.reading.status
 
+  // Test paytida ham kerakli ko'z yopiq bo'lishi shart: aks holda test pauzaga tushadi.
+  // Yuz yo'qolishi va bosh burilishiga ko'proq vaqt beriladi (qisqa harakat yoki soya).
   useEffect(() => {
     const s = eyeGuard.reading.status
-    if (s === 'both_open' || s === 'wrong_eye') {
-      const id = window.setTimeout(() => setEyeGuardWarning(s), 750)
+    if (s === 'both_open' || s === 'wrong_eye' || s === 'no_face' || s === 'turn_straight') {
+      const delay = s === 'both_open' || s === 'wrong_eye' ? EYE_WARNING_DELAY_MS : FACE_WARNING_DELAY_MS
+      const id = window.setTimeout(() => setEyeGuardWarning(s), delay)
       return () => window.clearTimeout(id)
     }
     setEyeGuardWarning(null)
     return undefined
   }, [eyeGuard.reading.status])
+  const cameraGuardOff = eyeGuard.reading.status === 'unavailable'
 
   const stepsRef = useRef<RowTrialRecord[]>([])
   const reactionSumRef = useRef(0)
   const trialStartRef = useRef(performance.now())
   const totalTrialsRef = useRef(0)
   const completedRef = useRef(false)
-  const paused = helpOpen || confirmExit
+  // Ko'z ogohlantirishi ham pauza: mikrofon, taymer va javob qabul qilish to'xtaydi
+  const paused = helpOpen || confirmExit || eyeGuardWarning !== null
   const pausedRef = useRef(paused)
   pausedRef.current = paused
 
@@ -182,8 +221,8 @@ export function KioskVisionTestView({
         setFeedbackText(null)
         if (completedRef.current) return
 
-        const early = checkRowEarlyOutcome(nextCorrect, nextShown, MAX_TRIALS_PER_ROW)
-        if (early === 'continue' && nextShown < MAX_TRIALS_PER_ROW) {
+        const early = checkRowEarlyOutcome(nextCorrect, nextShown, trialsThisRow)
+        if (early === 'continue' && nextShown < trialsThisRow) {
           setTrialIdx(nextShown)
           setCorrectCount(nextCorrect)
           setTimeLeft(TRIAL_TIMEOUT_SECONDS)
@@ -191,7 +230,8 @@ export function KioskVisionTestView({
           return
         }
 
-        const rowPassed = early === 'pass' || nextCorrect >= 3
+        const rowPassed =
+          staircase.phase === 'descent' ? nextCorrect >= 1 : early === 'pass' || nextCorrect >= 3
         const avgReactionMs = Math.round(reactionSumRef.current / Math.max(1, nextShown))
         stepsRef.current.push({
           logMar: currentLogMar,
@@ -203,7 +243,7 @@ export function KioskVisionTestView({
           avgReactionMs,
         })
 
-        const step = decideNextStaircaseStep(rowIdx, rowPassed, consecutiveFail && !rowPassed)
+        const step = advanceStaircase(staircase, rowPassed)
         if (step.finished) {
           completedRef.current = true
           playCue('done')
@@ -219,22 +259,22 @@ export function KioskVisionTestView({
           return
         }
 
-        setRowIdx(step.nextRowIndex)
+        setStaircase(step.state)
         setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter, alphabet))
         setTrialIdx(0)
         setCorrectCount(0)
-        setConsecutiveFail(!rowPassed)
         reactionSumRef.current = 0
         setTimeLeft(TRIAL_TIMEOUT_SECONDS)
         trialStartRef.current = performance.now()
       }, 780)
     },
-    [alphabet, consecutiveFail, correctCount, currentLetter, currentLogMar, eye, isRu, onComplete, rowIdx, trialIdx],
+    [alphabet, correctCount, currentLetter, currentLogMar, eye, isRu, onComplete, staircase, trialIdx, trialsThisRow],
   )
 
   const handleVoiceCommand = useCallback(
     (label: string) => {
       if (completedRef.current || pausedRef.current || advancingRef.current) return
+      if (!eyeAllowsAnswer(eyeStatusRef.current)) return
       if (label === 'STOP') {
         setConfirmExit(true)
         return
@@ -271,7 +311,7 @@ export function KioskVisionTestView({
   }, [voice.state])
 
   useEffect(() => {
-    if (paused || eyeGuardWarning !== null || voice.state === 'processing') return
+    if (paused || voice.state === 'processing') return
     const timer = window.setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
@@ -283,7 +323,7 @@ export function KioskVisionTestView({
       })
     }, 1000)
     return () => clearInterval(timer)
-  }, [paused, recordTrialOutcome])
+  }, [paused, voice.state, recordTrialOutcome])
 
   const statusMeta = voiceStatusLabel(voice.state, voice.lastLabel, lang)
   const micBlocked = voice.state === 'permission_denied' || voice.state === 'unsupported'
@@ -316,23 +356,19 @@ export function KioskVisionTestView({
       {eyeGuardWarning && (
         <div
           role="alert"
-          className="mb-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-2 text-center text-sm font-bold text-amber-900"
+          className="mb-2 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-center text-base font-extrabold text-amber-900"
         >
-          {eyeGuardWarning === 'wrong_eye'
-            ? eye === 'OD'
-              ? isRu
-                ? 'Закрыт не тот глаз! Прикройте левый глаз.'
-                : 'Noto‘g‘ri ko‘z yopildi! Chap ko‘zingizni yoping.'
-              : isRu
-                ? 'Закрыт не тот глаз! Прикройте правый глаз.'
-                : 'Noto‘g‘ri ko‘z yopildi! O‘ng ko‘zingizni yoping.'
-            : eye === 'OD'
-              ? isRu
-                ? 'Пожалуйста, держите левый глаз прикрытым.'
-                : 'Iltimos, chap ko‘zingizni yopib turing.'
-              : isRu
-                ? 'Пожалуйста, держите правый глаз прикрытым.'
-                : 'Iltimos, o‘ng ko‘zingizni yopib turing.'}
+          <span className="mr-2 rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-extrabold uppercase text-white">
+            {isRu ? 'Пауза' : 'Test to‘xtatildi'}
+          </span>
+          {eyeGuardWarningText(eyeGuardWarning, eye, isRu)}
+        </div>
+      )}
+      {cameraGuardOff && (
+        <div className="mb-2 rounded-xl border border-slate-300 bg-slate-50 px-4 py-1.5 text-center text-xs font-bold text-slate-700">
+          {isRu
+            ? 'Камера недоступна: контроль закрытия глаза выключен — сотрудник следит сам.'
+            : 'Kamera ishlamayapti: ko‘z yopilishi nazorati o‘chiq — xodim o‘zi kuzatsin.'}
         </div>
       )}
       {/* Top Bar matching K3 rules (Back, Help, Exit, Progress, Eye Reminder) */}

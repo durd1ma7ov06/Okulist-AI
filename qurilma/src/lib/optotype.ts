@@ -124,3 +124,64 @@ export function decideNextStaircaseStep(
     finalLogMar: LOGMAR_ROWS[currentRowIndex - 1],
   }
 }
+
+/**
+ * Ikki bosqichli zinapoya (eski decideNextStaircaseStep o'rniga).
+ *
+ * 1) Tez tushish: har qatorda BITTA harf. To'g'ri — darhol kichikroq qator. Bemor harflar
+ *    kichrayib borayotganini ko'radi, aniq ko'radigan qatorlarda vaqt yo'qolmaydi.
+ * 2) Aniqlash: birinchi xatodan keyin o'sha qatordan boshlab to'liq qator (5 harfdan 3 tasi).
+ *    Natija FAQAT to'liq qatorlardan olinadi, shuning uchun tasodifiy topilgan harf natijaga ta'sir qilmaydi.
+ *
+ * Har bir qator to'liq rejimda ko'pi bilan bir marta tekshiriladi: test doim tugaydi
+ * (eski qoidada "o'tdi → yiqildi → o'tdi" aylanishi cheksiz davom etishi mumkin edi).
+ */
+export type StaircasePhase = 'descent' | 'full'
+
+export interface StaircaseState {
+  rowIdx: number
+  phase: StaircasePhase
+  passedRows: number[]
+  failedRows: number[]
+}
+
+export interface StaircaseStep {
+  state: StaircaseState
+  finished: boolean
+  /** Faqat finished=true bo'lganda ma'noli. 1.0 — jadvalning eng katta qatori ham o'qilmadi. */
+  finalLogMar: number
+}
+
+export const WORSE_THAN_CHART_LOGMAR = 1.0
+
+export function initialStaircase(startRow: number = START_ROW_INDEX): StaircaseState {
+  return { rowIdx: startRow, phase: 'descent', passedRows: [], failedRows: [] }
+}
+
+export function trialsForPhase(phase: StaircasePhase): number {
+  return phase === 'descent' ? 1 : MAX_TRIALS_PER_ROW
+}
+
+export function advanceStaircase(state: StaircaseState, rowPassed: boolean): StaircaseStep {
+  const last = LOGMAR_ROWS.length - 1
+  const r = state.rowIdx
+  const cont = (next: StaircaseState): StaircaseStep => ({ state: next, finished: false, finalLogMar: LOGMAR_ROWS[next.rowIdx] })
+  const finish = (logMar: number, next: StaircaseState): StaircaseStep => ({ state: next, finished: true, finalLogMar: logMar })
+
+  if (state.phase === 'descent') {
+    if (rowPassed && r < last) return cont({ ...state, rowIdx: r + 1 })
+    // Xato yoki eng kichik qatorga yetdi: shu qatorni to'liq tekshiramiz
+    return cont({ ...state, phase: 'full' })
+  }
+
+  if (rowPassed) {
+    const next = { ...state, passedRows: [...state.passedRows, r] }
+    if (r >= last || state.failedRows.includes(r + 1)) return finish(LOGMAR_ROWS[r], next)
+    return cont({ ...next, rowIdx: r + 1 })
+  }
+
+  const next = { ...state, failedRows: [...state.failedRows, r] }
+  if (r === 0) return finish(WORSE_THAN_CHART_LOGMAR, next)
+  if (state.passedRows.includes(r - 1)) return finish(LOGMAR_ROWS[r - 1], next)
+  return cont({ ...next, rowIdx: r - 1 })
+}

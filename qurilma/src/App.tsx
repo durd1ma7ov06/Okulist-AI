@@ -14,6 +14,7 @@ import {
   finishKioskSession,
   saveKioskTestResult,
 } from './lib/kioskApi'
+import { getSharedFaceLandmarker } from './lib/faceEyeGuard'
 import type {
   ColorTestResultPayload,
   EyeTestResultPayload,
@@ -102,6 +103,15 @@ export default function App() {
     const timer = window.setInterval(loadBootstrap, 5000)
     return () => window.clearInterval(timer)
   }, [apiOnline, loadBootstrap])
+
+  // Bosh ekranda (qurilma kutib turganda) yuz aniqlash modeli oldindan yuklanadi: test darhol boshlanadi
+  useEffect(() => {
+    if (apiOnline !== true) return
+    const timer = window.setTimeout(() => {
+      getSharedFaceLandmarker().catch(() => undefined)
+    }, 2000)
+    return () => window.clearTimeout(timer)
+  }, [apiOnline])
 
   // Privacy guard: auto-reset mid-test (K1-K4) after 120s of inactivity so personal data clears automatically
   useEffect(() => {

@@ -18,6 +18,8 @@ export interface EyeGuardReading {
   rightClosed: boolean
   leftBlinkPct: number
   rightBlinkPct: number
+  /** Sozlash uchun xom ko'rsatkichlar (faqat lokal rejimda ekranda ko'rsatiladi) */
+  debug?: EyeClosureSignals
 }
 
 export interface EyeGuardFilterState {
@@ -46,47 +48,64 @@ export function createInitialFilterState(): EyeGuardFilterState {
 
 let sharedLandmarkerPromise: Promise<FaceLandmarker> | null = null
 
+// .bin: Cloudflare bu kengaytmani standart keshlaydi (.task esa har safar Sidneydan yuklanardi)
+const MODEL_URL = '/models/face_landmarker.bin'
+
+// WASM (14,6 MB) avval o'z serverimizdan olinadi: nginx 30 kun keshlaydi, tashqi CDN sekin
+// yoki bloklangan tarmoqda kamera "tayyorlanmoqda" holatida qotib qolmaydi. CDN — zaxira.
+const LOCAL_WASM_URL = '/mediapipe/wasm'
 const MEDIAPIPE_WASM_URL =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm'
+/** GPU ishga tushishi ba'zi Windows/iPad drayverlarida qotadi: shundan keyin CPU sinab ko'riladi. */
+const GPU_INIT_TIMEOUT_MS = 10000
+
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = window.setTimeout(() => reject(new Error(`${label}: ${ms} ms timeout`)), ms)
+    p.then(
+      (v) => {
+        window.clearTimeout(id)
+        resolve(v)
+      },
+      (e) => {
+        window.clearTimeout(id)
+        reject(e)
+      },
+    )
+  })
+}
 
 export async function getSharedFaceLandmarker(): Promise<FaceLandmarker> {
   if (!sharedLandmarkerPromise) {
-    const loadVision = () => import('@mediapipe/tasks-vision')
+    const create = async (delegate: 'GPU' | 'CPU', wasmUrl: string) => {
+      const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision')
+      const vision = await FilesetResolver.forVisionTasks(wasmUrl)
+      return FaceLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: MODEL_URL, delegate },
+        runningMode: 'VIDEO',
+        numFaces: 1,
+        outputFaceBlendshapes: true,
+        minFaceDetectionConfidence: 0.45,
+        minFacePresenceConfidence: 0.45,
+        minTrackingConfidence: 0.45,
+      })
+    }
     sharedLandmarkerPromise = (async () => {
-      const { FaceLandmarker, FilesetResolver } = await loadVision()
-      const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL).catch(() =>
-        FilesetResolver.forVisionTasks('/mediapipe/wasm'),
-      )
-      return FaceLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: '/models/face_landmarker.task',
-          delegate: 'GPU',
-        },
-        runningMode: 'VIDEO',
-        numFaces: 1,
-        outputFaceBlendshapes: true,
-        minFaceDetectionConfidence: 0.45,
-        minFacePresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45,
-      })
-    })().catch(async (err) => {
-      console.warn('[faceEyeGuard] GPU init failed, retrying CPU:', err)
-      const { FaceLandmarker, FilesetResolver } = await loadVision()
-      const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL).catch(() =>
-        FilesetResolver.forVisionTasks('/mediapipe/wasm'),
-      )
-      return FaceLandmarker.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: '/models/face_landmarker.task',
-          delegate: 'CPU',
-        },
-        runningMode: 'VIDEO',
-        numFaces: 1,
-        outputFaceBlendshapes: true,
-        minFaceDetectionConfidence: 0.45,
-        minFacePresenceConfidence: 0.45,
-        minTrackingConfidence: 0.45,
-      })
+      try {
+        return await withTimeout(create('GPU', LOCAL_WASM_URL), GPU_INIT_TIMEOUT_MS, 'GPU')
+      } catch (err) {
+        console.warn('[faceEyeGuard] GPU ishga tushmadi, CPU sinab ko\'rilmoqda:', err)
+      }
+      try {
+        return await create('CPU', LOCAL_WASM_URL)
+      } catch (err) {
+        console.warn('[faceEyeGuard] lokal WASM ishlamadi, CDN sinab ko\'rilmoqda:', err)
+        return await create('CPU', MEDIAPIPE_WASM_URL)
+      }
+    })().catch((err) => {
+      // Keyingi urinishda qaytadan yuklansin (aks holda xato abadiy keshda qoladi)
+      sharedLandmarkerPromise = null
+      throw err
     })
   }
   return sharedLandmarkerPromise
@@ -103,13 +122,13 @@ function getBlendshapeScore(result: FaceLandmarkerResult, name: string): number 
   return hit ? hit.score : 0
 }
 
-function sampleRegionStd(
+function sampleRegionStats(
   ctx: CanvasRenderingContext2D,
   cxNorm: number,
   cyNorm: number,
   w: number,
   h: number,
-): number {
+): { mean: number; std: number } {
   const boxSize = Math.max(12, Math.round(w * 0.08))
   const x0 = Math.max(0, Math.min(w - boxSize, Math.round(cxNorm * w - boxSize / 2)))
   const y0 = Math.max(0, Math.min(h - boxSize, Math.round(cyNorm * h - boxSize / 2)))
@@ -122,9 +141,9 @@ function sampleRegionStd(
     sum += lum
     sumSq += lum * lum
   }
-  if (count <= 0) return 0
+  if (count <= 0) return { mean: 0, std: 0 }
   const mean = sum / count
-  return Math.sqrt(Math.max(0, sumSq / count - mean * mean))
+  return { mean, std: Math.sqrt(Math.max(0, sumSq / count - mean * mean)) }
 }
 
 function applyHysteresis(
@@ -154,6 +173,52 @@ function applyHysteresis(
     state.candidateCount = 0
   }
   return state.stableStatus
+}
+
+export interface EyeClosureSignals {
+  leftBlink: number
+  rightBlink: number
+  leftEar: number
+  rightEar: number
+  leftStd: number
+  rightStd: number
+  /** Ko'z atrofining o'rtacha yorqinligi (0–255). Kaft soya tashlaydi yoki teri rangida tekis bo'ladi. */
+  leftMean?: number
+  rightMean?: number
+}
+
+/**
+ * Qaysi ko'z yopiqligini faqat IKKI KO'ZNI SOLISHTIRIB aniqlaydi.
+ *
+ * Eski qoida mutlaq chegaralarga tayangan edi (blink ≥ 0.36 yoki EAR < 0.2 — bittasi yetardi).
+ * 1,5 m masofada ko'z ~10 px bo'lib, EAR shovqinli; bir ko'z qisilganda ikkinchisining blink
+ * qiymati ham ko'tariladi. Natijada noto'g'ri ko'z yopilsa ham "to'g'ri" deb qabul qilinardi.
+ * Endi ko'z faqat ikkinchisidan aniq ko'proq yopiq bo'lsa (yoki kaft bilan to'silgan bo'lsa)
+ * yopiq hisoblanadi.
+ */
+export function classifyEyeClosure(s: EyeClosureSignals): { leftClosed: boolean; rightClosed: boolean } {
+  const blinkDiff = s.leftBlink - s.rightBlink // + : chap ko'proq yopiq
+  const earDiff = s.rightEar - s.leftEar // + : chap ko'proq yopiq
+  // Kaft bilan to'silgan ko'z: atrofi bir xil rangli (teksturasi past), ochiq ko'z — teksturali
+  // Kaft — tekis (tekstura past) yoki soyali (qorong'iroq) bo'ladi. Ikkala belgi ham NISBIY:
+  // yuzning bir tomoni derazadan yoritilgan bo'lsa ham, ikkinchi ko'z bilan solishtiriladi.
+  const lm = s.leftMean ?? 0
+  const rm = s.rightMean ?? 0
+  const coveredBy = (std: number, otherStd: number, mean: number, otherMean: number) =>
+    (otherStd > 10 && std < otherStd * 0.6) ||
+    (otherMean > 40 && mean < otherMean * 0.72 && std < otherStd * 0.85)
+  const leftCovered = coveredBy(s.leftStd, s.rightStd, lm, rm)
+  const rightCovered = coveredBy(s.rightStd, s.leftStd, rm, lm)
+  const leftLid = (s.leftBlink >= 0.45 && blinkDiff >= 0.22) || (earDiff >= 0.07 && blinkDiff >= 0.1)
+  const rightLid = (s.rightBlink >= 0.45 && blinkDiff <= -0.22) || (earDiff <= -0.07 && blinkDiff <= -0.1)
+  let leftClosed = leftCovered || leftLid
+  let rightClosed = rightCovered || rightLid
+  // Qarama-qarshi belgilar: ishonchsiz — ikkalasi ham "aniq emas"
+  if (leftClosed && rightClosed) {
+    leftClosed = false
+    rightClosed = false
+  }
+  return { leftClosed, rightClosed }
 }
 
 /**
@@ -206,8 +271,8 @@ export function evaluateFaceFrame(
   const rawBlinkLeft = getBlendshapeScore(result, 'eyeBlinkLeft')
   const rawBlinkRight = getBlendshapeScore(result, 'eyeBlinkRight')
 
-  // Smooth signals (EMA alpha = 0.45) to eliminate frame-to-frame flicker
-  const alpha = 0.45
+  // Silliqlash: avval 0.45 edi — qo'l olinganini ~1 s kech sezardi. 0.6 tezroq, lekin titramaydi.
+  const alpha = 0.6
   filter.emaLeftBlink = filter.emaLeftBlink * (1 - alpha) + rawBlinkLeft * alpha
   filter.emaRightBlink = filter.emaRightBlink * (1 - alpha) + rawBlinkRight * alpha
   filter.emaLeftEar = filter.emaLeftEar * (1 - alpha) + rawLeftEar * alpha
@@ -242,27 +307,27 @@ export function evaluateFaceFrame(
     }
   }
 
-  const leftStd = sampleRegionStd(canvasCtx, leftCenter.x, leftCenter.y, sampleW, sampleH)
-  const rightStd = sampleRegionStd(canvasCtx, rightCenter.x, rightCenter.y, sampleW, sampleH)
+  const leftStats = sampleRegionStats(canvasCtx, leftCenter.x, leftCenter.y, sampleW, sampleH)
+  const rightStats = sampleRegionStats(canvasCtx, rightCenter.x, rightCenter.y, sampleW, sampleH)
+  const leftStd = leftStats.std
+  const rightStd = rightStats.std
 
   const leftBlink = filter.emaLeftBlink
   const rightBlink = filter.emaRightBlink
   const leftEar = filter.emaLeftEar
   const rightEar = filter.emaRightEar
 
-  const leftClosed =
-    leftBlink >= 0.36 ||
-    leftBlink - rightBlink >= 0.18 ||
-    leftEar < 0.2 ||
-    rightEar - leftEar >= 0.055 ||
-    (rightStd > 15 && leftStd < rightStd * 0.54)
-
-  const rightClosed =
-    rightBlink >= 0.36 ||
-    rightBlink - leftBlink >= 0.18 ||
-    rightEar < 0.2 ||
-    leftEar - rightEar >= 0.055 ||
-    (leftStd > 15 && rightStd < leftStd * 0.54)
+  const signals: EyeClosureSignals = {
+    leftBlink,
+    rightBlink,
+    leftEar,
+    rightEar,
+    leftStd,
+    rightStd,
+    leftMean: leftStats.mean,
+    rightMean: rightStats.mean,
+  }
+  const { leftClosed, rightClosed } = classifyEyeClosure(signals)
 
   // Distance estimation via IPD (~63 mm) and typical front-cam focal (~0.88 * frameWidth)
   const rawIpdNorm =
@@ -302,5 +367,6 @@ export function evaluateFaceFrame(
     rightClosed,
     leftBlinkPct: Math.round(leftBlink * 100),
     rightBlinkPct: Math.round(rightBlink * 100),
+    debug: signals,
   }
 }
