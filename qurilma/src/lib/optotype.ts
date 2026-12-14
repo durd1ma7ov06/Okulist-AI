@@ -1,4 +1,4 @@
-import type { LetterAlphabet, OptotypeLetter, SivtsevLetter } from '../types'
+import type { LetterAlphabet, OptotypeLetter, RingDirection, SivtsevLetter } from '../types'
 
 /**
  * Golovin–Sivtsev jadvali qatorlari (o'nlik ko'rish o'tkirligi): 0.1, 0.2 … 1.0.
@@ -118,8 +118,18 @@ export interface GolovinStep {
 /** Jadvalning eng katta qatori (0.1) ham o'qilmadi: «0.1 dan past» (o'nlik ≈ 0.05). */
 export const WORSE_THAN_CHART_LOGMAR = 1.3
 export const MAX_LETTERS_PER_EYE = 18
-const CONFIRM_CORRECT = 2
-const CONFIRM_WRONG = 2
+/** Qatorni tasdiqlash qoidasi: shuncha to'g'ri — o'tdi, shuncha xato — o'tmadi. */
+export interface ConfirmRule {
+  correct: number
+  wrong: number
+}
+/** Harflar (5 ta harf, tasodifan topish 1/5): 3 tadan 2 tasi. */
+export const LETTER_RULE: ConfirmRule = { correct: 2, wrong: 2 }
+/**
+ * Landolt halqasi (4 yo'nalish, tasodifan topish 1/4): 4 tadan 3 tasi.
+ * 2 to'g'ri yetarli bo'lsa, taxmin bilan qatordan o'tish ehtimoli ~16% bo'lardi; 3 talik qoida ~5%.
+ */
+export const RING_RULE: ConfirmRule = { correct: 3, wrong: 2 }
 
 export function initialGolovin(startRow: number = START_ROW_INDEX): GolovinState {
   return { rowIdx: startRow, phase: 'descent', tallies: {}, totalShown: 0 }
@@ -130,12 +140,12 @@ function tallyOf(state: GolovinState, row: number): RowTally {
 }
 
 /** Harf limiti tugaganda: eng kichik ishonchli qator (2+ to'g'ri va xatodan ko'p). */
-export function bestSupportedRow(state: GolovinState): number | null {
+export function bestSupportedRow(state: GolovinState, rule: ConfirmRule = LETTER_RULE): number | null {
   let best: number | null = null
   for (const [k, t] of Object.entries(state.tallies)) {
     const row = Number(k)
     const wrong = t.shown - t.correct
-    if (t.correct >= CONFIRM_CORRECT && t.correct > wrong && (best === null || row > best)) best = row
+    if (t.correct >= rule.correct && t.correct > wrong && (best === null || row > best)) best = row
   }
   if (best !== null) return best
   for (const [k, t] of Object.entries(state.tallies)) {
@@ -145,7 +155,11 @@ export function bestSupportedRow(state: GolovinState): number | null {
   return best
 }
 
-export function advanceGolovin(state: GolovinState, correct: boolean): GolovinStep {
+export function advanceGolovin(
+  state: GolovinState,
+  correct: boolean,
+  rule: ConfirmRule = LETTER_RULE,
+): GolovinStep {
   const last = LOGMAR_ROWS.length - 1
   const r = state.rowIdx
   const prev = tallyOf(state, r)
@@ -173,13 +187,13 @@ export function advanceGolovin(state: GolovinState, correct: boolean): GolovinSt
     if (r === 0) return finish(WORSE_THAN_CHART_LOGMAR, base, closed)
     const target = r - 1
     // Oldingi qator allaqachon tasdiqlangan bo'lsa — natija tayyor
-    if (tallyOf(base, target).correct >= CONFIRM_CORRECT) return finish(LOGMAR_ROWS[target], base, closed)
+    if (tallyOf(base, target).correct >= rule.correct) return finish(LOGMAR_ROWS[target], base, closed)
     return go({ ...base, rowIdx: target, phase: 'confirm' }, closed)
   }
 
   // Harf limiti: bemor charchamasin — mavjud javoblardan eng ishonchli qator olinadi
   if (base.totalShown >= MAX_LETTERS_PER_EYE) {
-    const best = bestSupportedRow(base)
+    const best = bestSupportedRow(base, rule)
     return finish(best === null ? WORSE_THAN_CHART_LOGMAR : LOGMAR_ROWS[best], base, null)
   }
 
@@ -190,12 +204,25 @@ export function advanceGolovin(state: GolovinState, correct: boolean): GolovinSt
       return go({ ...base, phase: 'confirm' })
     }
     // Birinchi xato — shu qatorda yana bitta imkoniyat
-    if (wrong < CONFIRM_WRONG) return go(base)
+    if (wrong < rule.wrong) return go(base)
     return failRow()
   }
 
   // Tasdiqlash bosqichi
-  if (tally.correct >= CONFIRM_CORRECT) return finish(LOGMAR_ROWS[r], base, { rowIdx: r, passed: true })
-  if (wrong >= CONFIRM_WRONG) return failRow()
+  if (tally.correct >= rule.correct) return finish(LOGMAR_ROWS[r], base, { rowIdx: r, passed: true })
+  if (wrong >= rule.wrong) return failRow()
   return go(base)
+}
+
+/** Landolt halqasi yo'nalishlari (Golovin–Sivtsev jadvalining o'ng qismi: 4 yo'nalish). */
+export const RING_DIRECTIONS: RingDirection[] = ['up', 'down', 'left', 'right']
+
+/**
+ * Keyingi halqa yo'nalishi. Takrorlanishi mumkin (tasodifan topish haqiqatan 1/4 qolsin),
+ * faqat bir xil yo'nalish ketma-ket 3 marta chiqmaydi — bemor "test qotib qoldi" deb o'ylamasin.
+ */
+export function nextRingDirection(prev: RingDirection[] = [], rand: () => number = Math.random): RingDirection {
+  const [a, b] = prev.slice(-2)
+  const pool = a && a === b ? RING_DIRECTIONS.filter((d) => d !== a) : RING_DIRECTIONS
+  return pool[Math.floor(rand() * pool.length)]
 }

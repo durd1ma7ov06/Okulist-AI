@@ -3,6 +3,7 @@ import { sendKioskSttChunk } from '../lib/kioskApi'
 import { markKioskActivity } from '../lib/activity'
 import { acquireMicStream } from '../lib/media'
 import { getAudioContext, isKioskSpeaking } from '../lib/tts'
+import { matchDirectionCommand } from '../lib/directionMatcher'
 import { matchLetterCommand } from '../lib/vocabMatcher'
 import type { LangCode, LetterAlphabet } from '../types'
 
@@ -19,6 +20,8 @@ export type VoiceStatusState =
 export interface UseVoiceCommandOptions {
   lang: LangCode
   alphabet?: LetterAlphabet
+  /** 'letters' — harf testi (avvalgidek); 'directions' — Landolt halqasi: tepa/past/o'ng/chap */
+  vocab?: 'letters' | 'directions'
   sessionId: string | null
   expectedLabel?: string
   /** Mikrofon oqimi va tanish tizimi ishlaydi (test ekrani ochiq) */
@@ -150,6 +153,7 @@ function encodeWav16k(samples: Float32Array): Blob {
 export function useVoiceCommand({
   lang,
   alphabet = 'latin',
+  vocab = 'letters',
   sessionId,
   expectedLabel,
   enabled,
@@ -192,10 +196,15 @@ export function useVoiceCommand({
   const inFlightServerRef = useRef(false)
 
   const mapTranscriptToCommand = useCallback((raw: string): string | null => {
+    if (vocab === 'directions') {
+      const dm = matchDirectionCommand(raw)
+      if (!dm) return null
+      return dm.type === 'direction' ? dm.direction : dm.command
+    }
     const match = matchLetterCommand(raw, alphabet)
     if (!match) return null
     return match.type === 'letter' ? match.letter : match.command
-  }, [alphabet])
+  }, [alphabet, vocab])
 
   const normalizeServerLabel = useCallback((serverLabel: string | null, rawText: string): string | null => {
     if (serverLabel === 'unknown') {
@@ -415,8 +424,14 @@ export function useVoiceCommand({
             const wavBlob = encodeWav16k(samples)
             const fd = new FormData()
             fd.append('audio', wavBlob, 'utterance.wav')
-            fd.append('vocab', alphabet === 'sivtsev' ? 'sivtsev' : 'letters')
-            fd.append('lang', alphabet === 'sivtsev' ? 'ru' : lang)
+            if (vocab === 'directions') {
+              // Server lug'ati: up/down/left/right/unknown (Whisper; o'zbekcha va ruscha so'zlar)
+              fd.append('vocab', 'directions')
+              fd.append('lang', lang === 'ru' ? 'ru' : 'uz')
+            } else {
+              fd.append('vocab', alphabet === 'sivtsev' ? 'sivtsev' : 'letters')
+              fd.append('lang', alphabet === 'sivtsev' ? 'ru' : lang)
+            }
             if (sessionIdRef.current) fd.append('session_id', sessionIdRef.current)
             if (expectedRef.current) fd.append('expected', expectedRef.current)
 
@@ -556,7 +571,7 @@ export function useVoiceCommand({
       wakeCleanup?.()
       stopAll()
     }
-  }, [alphabet, enabled, lang, mapTranscriptToCommand, normalizeServerLabel, retryKey, stopAll])
+  }, [alphabet, enabled, lang, mapTranscriptToCommand, normalizeServerLabel, retryKey, stopAll, vocab])
 
   return {
     state,
