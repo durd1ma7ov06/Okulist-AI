@@ -37,7 +37,9 @@ if [[ $dry -eq 0 && "${OKULIST_SKIP_GIT_CHECK:-0}" != "1" ]]; then
         echo "Eslatma: commit qilinmagan o'zgarishlar ham yuklanadi — keyin commit/push qilishni unutmang." >&2
     fi
 fi
-who="$(git -C "$here" config user.name || echo nomalum) $(git -C "$here" rev-parse --short HEAD 2>/dev/null)"
+# ssh argumentlarni bo'shliqdan bo'ladi: ism@commit bitta so'z bo'lsin
+who="$(git -C "$here" config user.name || echo nomalum)@$(git -C "$here" rev-parse --short HEAD 2>/dev/null)"
+who="${who// /_}"
 
 echo "== 1/4 Testlar"
 (cd "$here/api" && "$py" -m pytest -q)
