@@ -23,3 +23,33 @@ iPad (qurilma) ──/api/──▶ Server 2 nginx ──▶ Server 1 API ◀─
 - Qurilma: [`qurilma/README.md`](qurilma/README.md)
 
 Ildiz papkadagi `*.pem` kalitlar va `SERVER_VA_LOYIHA_TAHLILI.md` (server IP va yo‘llari) faqat shu kompyuterda saqlanadi, Gitga tushmaydi.
+
+## Jamoa bilan ishlash (ikki va undan ortiq kishi)
+
+Har kim **o'z kompyuterida, o'z Claude Code'ida** ishlaydi — bitta chatni bo'lishib bo'lmaydi. Claude loyiha qoidalarini ildizdagi [`CLAUDE.md`](CLAUDE.md) dan o'zi o'qiydi.
+
+**Boshlash (jamoadosh uchun):**
+
+1. Sardor GitHub'da sizni repoga *Collaborator* qilib qo'shadi.
+2. Kodni oling:
+   ```bash
+   git clone -b hakaton-oldi-holat https://github.com/durd1ma7ov06/Okulist-AI.git
+   ```
+3. O'rnatish: [`sayt-va-bot/README.md`](sayt-va-bot/README.md) va [`qurilma/README.md`](qurilma/README.md).
+4. Serverga yuklash kerak bo'lsa, sardordan `.pem` kalitni **shaxsan** (Telegram "Saqlanganlar" emas, fleshka yoki shifrlangan arxiv) oling va repo ildiziga qo'ying. Kalit hech qachon Gitga tushmaydi.
+
+**Kelishuv:**
+
+- Ishni bo'lib oling (masalan biri — sayt, biri — qurilma), bir faylni bir vaqtda ikki kishi o'zgartirmasin.
+- Ishni boshlashdan oldin `git pull`, tugatgach commit va `git push`.
+- Ikkala ilovadagi `faceEyeGuard.ts` / `useFaceEyeGuard.ts` bir xil — birini o'zgartirsangiz, ikkinchisini ham.
+
+**Serverga yuklashdagi himoya** (`deploy.sh` o'zi tekshiradi):
+
+- GitHub'da sizda yo'q commit bo'lsa — yuklash to'xtaydi: avval `git pull`. Jamoadoshning serverdagi ishi eski kod bilan o'chib ketmaydi.
+- Hozir boshqa odam yuklayotgan bo'lsa — serverdagi qulf ikkinchisini to'xtatadi.
+- Har bir yuklash serverda yoziladi: kim, qaysi commit, qachon:
+  ```bash
+  ssh -i "Okulist AI.pem" ubuntu@3.26.70.60 tail /home/ubuntu/okulist-deploy-history.log        # sayt, API, bot
+  ssh -i "Okulist Qurilma.pem" ubuntu@16.176.216.76 tail /home/ubuntu/okulist-deploy-history.log  # qurilma
+  ```
