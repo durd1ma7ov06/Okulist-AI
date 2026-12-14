@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import {
   ArrowDown,
   ArrowLeft,
@@ -28,7 +28,10 @@ import {
   assessOptotypeRenderability,
   calcOptotypeHeightPx,
   checkRowEarlyOutcome,
-  decideNextStaircaseStep,
+  advanceStaircase,
+  initialStaircase,
+  trialsForPhase,
+  type StaircaseState,
   generateRowDirections,
   generateRowLetters,
   logMarToDecimal,
@@ -116,6 +119,14 @@ function getVoiceStateMeta(
   }
 }
 
+/** Javob faqat kerakli ko'z yopiq bo'lsa (yoki kamera ishlamasa) qabul qilinadi */
+function eyeAllowsAnswer(status: string): boolean {
+  return status === 'ok' || status === 'unavailable' || status === 'initializing'
+}
+
+/** Ogohlantirish shuncha vaqt tursa, nazoratsiz davom etish tugmasi chiqadi */
+const GUARD_BYPASS_OFFER_MS = 12000
+
 type EyeGuardWarning = 'both_open' | 'wrong_eye' | 'no_face' | 'turn_straight'
 
 function eyeGuardWarningText(w: EyeGuardWarning, eye: 'OD' | 'OS', isRu: boolean): string {
@@ -154,7 +165,9 @@ export function VisionTestView({
   // Letters mode MUST NEVER display manual keyboard/letter buttons or fallback to buttons.
   const allowTapControls = mode === 'e_chart'
 
-  const [rowIndex, setRowIndex] = useState<number>(START_ROW_INDEX)
+  const [staircase, setStaircase] = useState<StaircaseState>(() => initialStaircase(START_ROW_INDEX))
+  const rowIndex = staircase.rowIdx
+  const trialsThisRow = trialsForPhase(staircase.phase)
   const [trialIndex, setTrialIndex] = useState<number>(0)
   const [trialResults, setTrialResults] = useState<boolean[]>([])
   const [secondsLeft, setSecondsLeft] = useState<number>(TRIAL_TIMEOUT_SECONDS)
@@ -175,23 +188,46 @@ export function VisionTestView({
   const eyeGuardWarningRef = useRef<EyeGuardWarning | null>(null)
   eyeGuardWarningRef.current = eyeGuardWarning
 
+  // Kamera ko'zni uzoq vaqt aniqlay olmasa (yorug'lik, masofa), foydalanuvchi test ichida
+  // qotib qolmasin: ogohlantirish shu vaqtdan uzoq tursa, nazoratsiz davom etish taklif qilinadi.
+  const [guardBypassed, setGuardBypassed] = useState(false)
+  const [offerBypass, setOfferBypass] = useState(false)
+  const guardBypassedRef = useRef(false)
+  guardBypassedRef.current = guardBypassed
+
   const eyeGuard = useFaceEyeGuard({
-    enabled: true,
+    enabled: !guardBypassed,
     requiredCoveredEye: eye === 'OD' ? 'OS' : 'OD',
-    intervalMs: 250,
+    intervalMs: 150,
   })
+  // Javob kelgan lahzadagi ko'z holati: ogohlantirish chiqishini kutmasdan tekshiriladi
+  const eyeStatusRef = useRef(eyeGuard.reading.status)
+  eyeStatusRef.current = eyeGuard.reading.status
 
   // Test paytida kerakli ko'z yopiq bo'lishi, yuz ko'rinib turishi shart: aks holda pauza.
   useEffect(() => {
     const s = eyeGuard.reading.status
+    if (guardBypassed) {
+      setEyeGuardWarning(null)
+      return undefined
+    }
     if (s === 'both_open' || s === 'wrong_eye' || s === 'no_face' || s === 'turn_straight') {
-      const delay = s === 'both_open' || s === 'wrong_eye' ? 750 : 1500
+      const delay = s === 'both_open' || s === 'wrong_eye' ? 300 : 1500
       const id = window.setTimeout(() => setEyeGuardWarning(s), delay)
       return () => window.clearTimeout(id)
     }
     setEyeGuardWarning(null)
     return undefined
-  }, [eyeGuard.reading.status])
+  }, [eyeGuard.reading.status, guardBypassed])
+
+  useEffect(() => {
+    if (!eyeGuardWarning) {
+      setOfferBypass(false)
+      return undefined
+    }
+    const id = window.setTimeout(() => setOfferBypass(true), GUARD_BYPASS_OFFER_MS)
+    return () => window.clearTimeout(id)
+  }, [eyeGuardWarning])
   const completedSentRef = useRef(false)
 
   const currentLogMar = LOGMAR_ROWS[rowIndex]
@@ -241,6 +277,7 @@ export function VisionTestView({
         decimal: logMarToDecimal(bestLogMar),
         snellen: logMarToSnellen(bestLogMar),
         rows,
+        ...(guardBypassedRef.current ? { eye_guard_bypassed: true } : {}),
       })
     },
     [distanceMm, eye, mode, onComplete, pxPerMm],
@@ -269,6 +306,7 @@ export function VisionTestView({
       if (completedSentRef.current || advancingRef.current) return
       // Ko'z ogohlantirishi paytida javob (ovoz yoki tugma) qabul qilinmaydi
       if (eyeGuardWarningRef.current && !timedOut) return
+      if (!timedOut && !guardBypassedRef.current && !eyeAllowsAnswer(eyeStatusRef.current)) return
       advancingRef.current = true
       const expected = String(items[trialIndex])
       const isCorrect = answer === expected
@@ -310,8 +348,13 @@ export function VisionTestView({
         setFeedbackBadge(null)
         if (completedSentRef.current) return
 
-        const outcome = checkRowEarlyOutcome(nextTrials)
-        if (outcome === 'continue' && trialIndex + 1 < MAX_TRIALS_PER_ROW) {
+        const outcome =
+          staircase.phase === 'descent'
+            ? nextTrials[nextTrials.length - 1]?.correct
+              ? 'pass'
+              : 'fail'
+            : checkRowEarlyOutcome(nextTrials)
+        if (outcome === 'continue' && trialIndex + 1 < trialsThisRow) {
           setTrialIndex(trialIndex + 1)
           setSecondsLeft(TRIAL_TIMEOUT_SECONDS)
           return
@@ -329,12 +372,12 @@ export function VisionTestView({
         completedRowsRef.current = allRows
         currentTrialsRef.current = []
 
-        const decision = decideNextStaircaseStep(rowIndex, passed, allRows)
-        if (decision.done || decision.nextRowIndex === null) {
+        const step = advanceStaircase(staircase, passed)
+        if (step.finished) {
           triggerHaptic('success')
-          finishEye(decision.bestLogMar, allRows)
+          finishEye(step.finalLogMar, allRows)
         } else {
-          setRowIndex(decision.nextRowIndex)
+          setStaircase(step.state)
           setTrialIndex(0)
           setTrialResults([])
           setSecondsLeft(TRIAL_TIMEOUT_SECONDS)
@@ -346,7 +389,7 @@ export function VisionTestView({
         }
       }, advanceDelay)
     },
-    [alphabet, currentLogMar, finishEye, isRu, items, mode, muted, rowIndex, t.directions.unknown, trialIndex],
+    [alphabet, currentLogMar, finishEye, isRu, items, mode, muted, staircase, t.directions.unknown, trialIndex, trialsThisRow],
   )
 
   const voice = useVoiceCommand({
@@ -416,6 +459,17 @@ export function VisionTestView({
             {isRu ? 'Пауза' : 'Test to‘xtatildi'}
           </span>
           {eyeGuardWarningText(eyeGuardWarning, eye, isRu)}
+          {offerBypass && (
+            <button
+              type="button"
+              onClick={() => setGuardBypassed(true)}
+              className="mt-2 block w-full rounded-xl border border-amber-500/60 bg-white/70 px-3 py-2 text-xs font-bold text-amber-900 dark:bg-black/20 dark:text-amber-100"
+            >
+              {isRu
+                ? 'Камера не распознаёт — продолжить без контроля (держите глаз прикрытым)'
+                : 'Kamera aniqlay olmayapti — nazoratsiz davom etish (ko‘zni yopiq tuting)'}
+            </button>
+          )}
         </div>
       )}
 
@@ -520,7 +574,7 @@ export function VisionTestView({
         >
           {/* Row trial indicator dots */}
           <div className="flex items-center justify-center gap-1.5" aria-label="Row trials">
-            {[0, 1, 2].map((i) => {
+            {Array.from({ length: trialsThisRow }, (_, i) => i).map((i) => {
               const status = trialResults[i]
               const cls =
                 status === true
@@ -538,7 +592,7 @@ export function VisionTestView({
           <div className="relative flex flex-1 flex-col items-center justify-center py-6">
             <div className="flex min-h-[160px] w-full items-center justify-center sm:min-h-[200px]">
               <AnimatePresence mode="wait">
-                <motion.div
+                <m.div
                   key={`${eye}-${rowIndex}-${trialIndex}`}
                   initial={{ opacity: 0, scale: 0.92 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -552,12 +606,12 @@ export function VisionTestView({
                     sizePx={optotypePx}
                     inverted={inverted}
                   />
-                </motion.div>
+                </m.div>
               </AnimatePresence>
             </div>
 
             {feedbackBadge && (
-              <motion.span
+              <m.span
                 initial={{ opacity: 0, scale: 0.9, y: 6 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 className={`mt-2 rounded-full px-4 py-1.5 text-xs font-bold text-white shadow ${
@@ -569,7 +623,7 @@ export function VisionTestView({
                 }`}
               >
                 {feedbackBadge.text}
-              </motion.span>
+              </m.span>
             )}
           </div>
 

@@ -236,6 +236,9 @@ class Session(Base):
     input_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="voice")
     overall: Mapped[str | None] = mapped_column(String(16), nullable=True)
     app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Foydalanuvchi yetib borgan oxirgi bosqich (prep → cover_left → test_od → ...):
+    # tugallanmagan sessiyalarda qayerda chiqib ketilganini ko'rsatadi.
+    last_step: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     profile: Mapped["Profile"] = relationship(back_populates="sessions")
     results: Mapped[list["TestResult"]] = relationship(

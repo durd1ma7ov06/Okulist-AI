@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
+import { AnimatePresence, LazyMotion, m, MotionConfig } from 'framer-motion'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -39,12 +39,14 @@ import {
   runJudgeDemoSeed,
   saveExtraResult,
   saveVAResult,
+  saveSessionProgress,
   updateMe,
   updateProfile,
+  type SessionStep,
 } from './lib/api'
 import { evaluateLocally } from './lib/localEvaluator'
 import { demoEvaluation, demoHistory, demoProfile } from './lib/demo'
-import { detectOptimalViewingProfile } from './lib/optotype'
+import { DESKTOP_DISTANCE_MM, detectOptimalViewingProfile } from './lib/optotype'
 import { initTelegramWebApp, triggerHaptic } from './lib/telegram'
 import { playVoiceAnnouncement, stopVoiceAnnouncement } from './lib/tts'
 import type {
@@ -93,6 +95,20 @@ function ScreenLoading() {
     </div>
   )
 }
+
+const SCREEN_TO_STEP: Partial<Record<string, SessionStep>> = {
+  cover_left: 'cover_left',
+  test_od: 'test_od',
+  cover_right: 'cover_right',
+  test_os: 'test_os',
+  test_color: 'test_color',
+  test_astig: 'test_astig',
+  test_amsler: 'test_amsler',
+  test_near: 'test_near',
+  results: 'results',
+}
+
+const loadMotionFeatures = () => import('./lib/motionFeatures').then((mod) => mod.default)
 
 type Screen =
   | 'entry'
@@ -171,11 +187,15 @@ export function App() {
   const [intakeData, setIntakeData] = useState<Pick<IntakeSurveyResult, 'fullName' | 'birthYear'> | null>(null)
 
   const [deviceKind, setDeviceKind] = useState<'mobile' | 'tablet' | 'desktop'>('desktop')
+  // Maqsad masofa: kompyuter 65 sm (60–70), telefon 60 sm, planshet 70 sm
+  const targetDistanceCm = deviceKind === 'mobile' ? 60 : deviceKind === 'tablet' ? 70 : 65
   const [pxPerMm, setPxPerMm] = useState<number>(3.78)
-  const [distanceMm, setDistanceMm] = useState<number>(1000)
+  const [distanceMm, setDistanceMm] = useState<number>(DESKTOP_DISTANCE_MM)
   const [manualCalibrated, setManualCalibrated] = useState(false)
   const [eyeGuardStatus, setEyeGuardStatus] = useState<EyeCoverGuardStatus>('initializing')
   const [eyeGuardInitTimedOut, setEyeGuardInitTimedOut] = useState(false)
+  // Kamera ishlasa-yu, ko'zni aniqlay olmasa (yorug'lik, masofa) — foydalanuvchi qotib qolmasin
+  const [eyeGuardStuck, setEyeGuardStuck] = useState(false)
 
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [odResult, setOdResult] = useState<EyeTestResultPayload | null>(null)
@@ -401,12 +421,15 @@ export function App() {
     if (screen === 'cover_left' || screen === 'cover_right') {
       setEyeGuardStatus('initializing')
       setEyeGuardInitTimedOut(false)
+      setEyeGuardStuck(false)
       const bypassTimer = window.setTimeout(() => setEyeGuardInitTimedOut(true), 8000)
+      const stuckTimer = window.setTimeout(() => setEyeGuardStuck(true), 15000)
       if (screen === 'cover_left' && voiceEnabled) {
         const key = deviceKind === 'desktop' ? 'prep_desktop' : 'prep_mobile'
         playVoiceAnnouncement(key, lang, t.coverLeftBody, false)
         return () => {
           window.clearTimeout(bypassTimer)
+          window.clearTimeout(stuckTimer)
           stopVoiceAnnouncement()
         }
       }
@@ -414,13 +437,23 @@ export function App() {
         playVoiceAnnouncement('cover_right', lang, t.coverRightBody, false)
         return () => {
           window.clearTimeout(bypassTimer)
+          window.clearTimeout(stuckTimer)
           stopVoiceAnnouncement()
         }
       }
-      return () => window.clearTimeout(bypassTimer)
+      return () => {
+        window.clearTimeout(bypassTimer)
+        window.clearTimeout(stuckTimer)
+      }
     }
     return undefined
   }, [deviceKind, lang, screen, t.coverLeftBody, t.coverRightBody, voiceEnabled])
+
+  // Qaysi bosqichga yetilganini serverga yozamiz: tugallanmagan testlarda chiqib ketish nuqtasi ko'rinadi
+  useEffect(() => {
+    const step = SCREEN_TO_STEP[screen]
+    if (sessionId && step && !isOffline) saveSessionProgress(sessionId, step)
+  }, [isOffline, screen, sessionId])
 
   const handleLangChange = (next: LangCode) => {
     setLang(next)
@@ -747,7 +780,7 @@ export function App() {
                 }`}
               >
                 {active && (
-                  <motion.span
+                  <m.span
                     layoutId="desktop-nav-pill"
                     transition={{ type: 'spring', stiffness: 380, damping: 32 }}
                     className="absolute inset-0 rounded-xl bg-[var(--mint-soft)]"
@@ -830,6 +863,7 @@ export function App() {
   )
 
   return (
+    <LazyMotion features={loadMotionFeatures}>
     <MotionConfig reducedMotion="user">
     <div className={`relative flex min-h-[100dvh] w-full flex-col lg:flex-row ${showPatientNav && currentUser?.role !== 'platform_admin' ? 'pb-[calc(82px+var(--safe-bottom))] lg:pb-0' : ''}`}>
       {/* Rich Animated Optical Backdrop (softened during active optotype/color screening) */}
@@ -1092,7 +1126,7 @@ export function App() {
 
       <Suspense fallback={<ScreenLoading />}>
       <AnimatePresence mode="wait">
-        <motion.main
+        <m.main
           key={screen}
           initial={{ opacity: 0, y: 8, scale: 0.995 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1196,17 +1230,19 @@ export function App() {
                   {deviceKind === 'desktop'
                     ? t.coverLeftBody
                     : lang === 'ru'
-                      ? 'Полностью вытяните руку: держите телефон на уровне глаз примерно в 60 см. Мягко прикройте левый глаз ладонью и сохраняйте расстояние во время теста.'
-                      : "Qo‘lingizni to‘liq cho‘zib, telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting. Chap ko‘zingizni kaftingiz bilan muloyim yoping va test davomida masofani saqlang."}
+                      ? 'Полностью вытяните руку: держите телефон на уровне глаз примерно в 60 см. Закройте левый глаз или прикройте его ладонью и сохраняйте расстояние во время теста.'
+                      : "Qo‘lingizni to‘liq cho‘zib, telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting. Chap ko‘zingizni yuming yoki kaft bilan yoping va test davomida masofani saqlang."}
                 </p>
               </div>
               <EyeCoverGuardBanner
                 lang={lang}
                 requiredCoveredEye="OS"
-                targetDistanceCm={Math.round(distanceMm / 10)}
+                targetDistanceCm={targetDistanceCm}
                 onStatusChange={(st, distCm) => {
                   setEyeGuardStatus(st)
-                  if (!manualCalibrated && distCm && distCm >= 35 && distCm <= 120) {
+                  // O'lchov maqsad atrofida bo'lsa — harf o'lchami aniq masofaga moslanadi.
+                  // Juda uzoq/yaqin bo'lsa — maqsad masofa qoladi va foydalanuvchiga yo'l-yo'riq chiqadi.
+                  if (!manualCalibrated && distCm && Math.abs(distCm - targetDistanceCm) <= 12) {
                     setDistanceMm(distCm * 10)
                   }
                 }}
@@ -1217,6 +1253,7 @@ export function App() {
                   !(
                     eyeGuardStatus === 'ok' ||
                     eyeGuardStatus === 'unavailable' ||
+                    eyeGuardStuck ||
                     (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
                   )
                 }
@@ -1229,6 +1266,7 @@ export function App() {
                 {eyeGuardStatus === 'ok'
                   ? t.readyEyeBtn
                   : eyeGuardStatus === 'unavailable' ||
+                      eyeGuardStuck ||
                       (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
                     ? lang === 'ru'
                       ? 'Продолжить вручную'
@@ -1266,17 +1304,19 @@ export function App() {
                   {deviceKind === 'mobile'
                     ? lang === 'ru'
                       ? 'Теперь прикройте правый глаз. Держите телефон на уровне глаз примерно в 60 см, полностью вытянув руку.'
-                      : 'Endi o‘ng ko‘zingizni yoping. Qo‘lingizni to‘liq cho‘zib, telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting.'
+                      : 'Endi o‘ng ko‘zingizni yuming yoki kaft bilan yoping. Qo‘lingizni to‘liq cho‘zib, telefonni ko‘z darajasida taxminan 60 sm uzoqda tuting.'
                     : t.coverRightBody}
                 </p>
               </div>
               <EyeCoverGuardBanner
                 lang={lang}
                 requiredCoveredEye="OD"
-                targetDistanceCm={Math.round(distanceMm / 10)}
+                targetDistanceCm={targetDistanceCm}
                 onStatusChange={(st, distCm) => {
                   setEyeGuardStatus(st)
-                  if (!manualCalibrated && distCm && distCm >= 35 && distCm <= 120) {
+                  // O'lchov maqsad atrofida bo'lsa — harf o'lchami aniq masofaga moslanadi.
+                  // Juda uzoq/yaqin bo'lsa — maqsad masofa qoladi va foydalanuvchiga yo'l-yo'riq chiqadi.
+                  if (!manualCalibrated && distCm && Math.abs(distCm - targetDistanceCm) <= 12) {
                     setDistanceMm(distCm * 10)
                   }
                 }}
@@ -1287,6 +1327,7 @@ export function App() {
                   !(
                     eyeGuardStatus === 'ok' ||
                     eyeGuardStatus === 'unavailable' ||
+                    eyeGuardStuck ||
                     (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
                   )
                 }
@@ -1299,6 +1340,7 @@ export function App() {
                 {eyeGuardStatus === 'ok'
                   ? t.readyEyeBtn
                   : eyeGuardStatus === 'unavailable' ||
+                      eyeGuardStuck ||
                       (eyeGuardStatus === 'initializing' && eyeGuardInitTimedOut)
                     ? lang === 'ru'
                       ? 'Продолжить вручную'
@@ -1595,7 +1637,7 @@ export function App() {
               </button>
             </div>
           )}
-        </motion.main>
+        </m.main>
       </AnimatePresence>
       </Suspense>
         </div>
@@ -1619,7 +1661,7 @@ export function App() {
                   className={`relative flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 text-center transition-colors ${active ? 'text-[var(--primary)]' : 'text-[var(--muted)]'}`}
                 >
                   {active && (
-                    <motion.span
+                    <m.span
                       layoutId="mobile-nav-pill"
                       transition={{ type: 'spring', stiffness: 400, damping: 30 }}
                       className="absolute inset-x-1.5 inset-y-1 rounded-xl bg-[var(--mint-soft)]/80"
@@ -1637,6 +1679,7 @@ export function App() {
       )}
     </div>
     </MotionConfig>
+    </LazyMotion>
   )
 }
 

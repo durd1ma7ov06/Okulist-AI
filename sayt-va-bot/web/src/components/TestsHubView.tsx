@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { Layers, Leaf, Mic, PlayCircle, Sparkles } from 'lucide-react'
 import type { LangCode } from '../types'
 
@@ -33,7 +33,7 @@ export function TestsHubView({
 
   return (
     <div className="flex flex-col gap-6">
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.22 }}
@@ -44,12 +44,12 @@ export function TestsHubView({
             ? 'Выберите проверку или упражнение для отдыха глаз.'
             : "Tekshiruv turini yoki ko'zga dam beruvchi mashqni tanlang."}
         </p>
-      </motion.div>
+      </m.div>
 
       {/* Three Core Cards matching Handoff Image 1 Panel 2 & Desktop proportions */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
         {/* Card 1: Harf testi (Voice only) */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.04 }}
@@ -79,10 +79,10 @@ export function TestsHubView({
           >
             {isRu ? 'Начать' : 'Boshlash'}
           </button>
-        </motion.div>
+        </m.div>
 
         {/* Card 2: Rang testi (Tap only) — 2x2 digit grid icon matching Handoff Panel 2 */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.08 }}
@@ -115,10 +115,10 @@ export function TestsHubView({
           >
             {isRu ? 'Начать' : 'Boshlash'}
           </button>
-        </motion.div>
+        </m.div>
 
         {/* Card 3: Ko'zga dam */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.12 }}
@@ -147,11 +147,11 @@ export function TestsHubView({
           >
             {isRu ? 'Начать' : 'Boshlash'}
           </button>
-        </motion.div>
+        </m.div>
       </div>
 
       {/* Combined & Extended Screening Options */}
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.24, delay: 0.16 }}
@@ -197,7 +197,7 @@ export function TestsHubView({
             </span>
           </button>
         </div>
-      </motion.div>
+      </m.div>
     </div>
   )
 }

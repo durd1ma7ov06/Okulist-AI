@@ -83,6 +83,7 @@ async def _migrate_user_columns(conn) -> None:
             ("calibration_method", "VARCHAR(24) NOT NULL DEFAULT 'estimated'"),
             ("lighting_ok", "BOOLEAN"),
             ("kiosk_device_id", "VARCHAR(36)"),
+            ("last_step", "VARCHAR(32)"),
         ]:
             if col not in sess_cols:
                 await conn.execute(text(f"ALTER TABLE sessions ADD COLUMN {col} {sq_t}"))
@@ -114,6 +115,7 @@ async def _migrate_user_columns(conn) -> None:
         await conn.execute(
             text("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS kiosk_device_id VARCHAR(36)")
         )
+        await conn.execute(text("ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_step VARCHAR(32)"))
         await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN IF NOT EXISTS pin_attempts INTEGER NOT NULL DEFAULT 0"))
         await conn.execute(text("ALTER TABLE kiosk_claim_tokens ADD COLUMN IF NOT EXISTS pdf_sent_at TIMESTAMPTZ"))
         await conn.execute(text("ALTER TABLE profiles ADD COLUMN IF NOT EXISTS gender VARCHAR(16)"))

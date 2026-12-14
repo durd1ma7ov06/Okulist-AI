@@ -27,3 +27,29 @@ class BotSettings(BaseSettings):
 def get_bot_settings() -> BotSettings:
     return BotSettings()
 
+
+
+PROD_WEBAPP_HOST = "okulist.ursu.uz"
+PROD_BOT_ROOT = "/opt/okulist/"
+
+
+def prod_bot_conflict(webapp_url: str, module_path: str, override: str | None) -> str | None:
+    """Prod boti faqat serverda ishlasin.
+
+    Bitta token bilan ikki joyda polling bo'lsa, Telegram xabarlarni ikkiga bo'lib beradi va
+    "Flood control"/"Conflict" xatolari chiqadi — foydalanuvchilar javobsiz qoladi. Kompyuterdagi
+    .env serverning nusxasi bo'lgani uchun buni tasodifan qilish oson. Lokal sinov uchun
+    @BotFather'da alohida test bot yarating va uning tokeni + WEBAPP_URL=http://localhost:5174 qo'ying.
+    """
+    if override == "1":
+        return None
+    if PROD_WEBAPP_HOST not in (webapp_url or ""):
+        return None
+    if module_path.replace("\\", "/").startswith(PROD_BOT_ROOT):
+        return None
+    return (
+        "Bu prod bot sozlamasi (WEBAPP_URL = okulist.ursu.uz), lekin bot serverda emas, shu kompyuterda "
+        "ishga tushirilyapti. Jonli bot bilan to'qnashmasligi uchun to'xtatildi. Lokal sinov uchun "
+        "test bot tokeni va WEBAPP_URL=http://localhost:5174 ishlating "
+        "(majburan ishga tushirish: OKULIST_ALLOW_PROD_BOT=1)."
+    )

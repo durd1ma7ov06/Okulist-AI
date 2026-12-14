@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { formatDate } from '../lib/dateFormat'
 import {
   Calendar,
@@ -219,7 +219,7 @@ export function HomeDashboardView({
 
       <div className="hidden flex-col gap-6 sm:flex">
       {/* Greeting Header (only uses real saved/Telegram name, never demo placeholder) */}
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25 }}
@@ -246,12 +246,12 @@ export function HomeDashboardView({
           <Sparkles className="h-3.5 w-3.5" />
           <span>{isRu ? '2-минутный скрининг' : '2 daqiqalik skrining'}</span>
         </div>
-      </motion.div>
+      </m.div>
 
       {/* Primary Two Screening Cards: Harf testi (Og'zaki) & Rang testi (Bosish) */}
       <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
         {/* Card 1: Harf testi */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.04 }}
@@ -285,10 +285,10 @@ export function HomeDashboardView({
               </div>
             </div>
           </div>
-        </motion.div>
+        </m.div>
 
         {/* Card 2: Rang testi */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.08 }}
@@ -316,11 +316,11 @@ export function HomeDashboardView({
             </button>
           </div>
           <ColorDotsEmblem />
-        </motion.div>
+        </m.div>
       </div>
 
       {/* Middle 3-Card Row: Ko'zga dam, So'nggi natija, Natija trendi */}
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25, delay: 0.12 }}
@@ -477,10 +477,10 @@ export function HomeDashboardView({
             </p>
           )}
         </button>
-      </motion.div>
+      </m.div>
 
       {/* Bottom 3 Ecosystem Access Cards (AI & Shifokor strictly separated roles) */}
-      <motion.div
+      <m.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.25, delay: 0.18 }}
@@ -558,7 +558,7 @@ export function HomeDashboardView({
             {isRu ? 'Редактировать профиль' : 'Profilni tahrirlash'}
           </button>
         </div>
-      </motion.div>
+      </m.div>
       </div>
     </div>
   )

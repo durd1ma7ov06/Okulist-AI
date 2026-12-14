@@ -74,9 +74,9 @@ export function EyeCoverGuardBanner({
         ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
         : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
 
-  const distOk =
-    reading.distanceCm !== null &&
-    Math.abs(reading.distanceCm - targetDistanceCm) <= 18
+  // ±12 sm: kompyuterda 60–70 sm oralig'i shunga to'g'ri keladi
+  const distDelta = reading.distanceCm !== null ? reading.distanceCm - targetDistanceCm : 0
+  const distOk = reading.distanceCm !== null && Math.abs(distDelta) <= 12
 
   return (
     <div className={`glass-panel flex flex-col items-center gap-3 rounded-[24px] border p-4 sm:flex-row sm:justify-between ${toneClass}`}>
@@ -120,6 +120,13 @@ export function EyeCoverGuardBanner({
                 {isRu ? `Дистанция: ~${reading.distanceCm} см` : `Masofa: ~${reading.distanceCm} sm`}
                 {' · '}
                 {isRu ? `цель ${targetDistanceCm} см` : `maqsad ${targetDistanceCm} sm`}
+              </span>
+            )}
+            {reading.distanceCm !== null && !distOk && (
+              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-amber-800 dark:text-amber-300">
+                {distDelta > 0
+                  ? isRu ? 'Сядьте немного ближе' : 'Biroz yaqinroq o‘tiring'
+                  : isRu ? 'Отодвиньтесь немного дальше' : 'Biroz uzoqroq o‘tiring'}
               </span>
             )}
                 {!reading.brightnessOk && (

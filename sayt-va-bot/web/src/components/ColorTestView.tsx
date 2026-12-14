@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { Eye } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LangCode } from '../types'
@@ -274,7 +274,7 @@ export function ColorTestView({
       </div>
 
       {/* Clean White Color Plate + Contextual 2x2 Tap Choices */}
-      <motion.div
+      <m.div
         key={plateIdx}
         initial={{ opacity: 0.7, scale: 0.985 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -330,7 +330,7 @@ export function ColorTestView({
             {isRu ? 'Не видно' : "Ko'rinmayapti"}
           </button>
         </div>
-      </motion.div>
+      </m.div>
     </div>
   )
 }

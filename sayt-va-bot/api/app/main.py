@@ -1,5 +1,6 @@
 """FastAPI application entry point for Okulist AI / KO'ZIM (Faza 0-8 complete API)."""
 
+import asyncio
 from contextlib import asynccontextmanager
 import csv
 from datetime import datetime, timedelta, timezone
@@ -81,6 +82,7 @@ from app.schemas import (
     SessionEvaluationOut,
     SessionOut,
     SttCommandResponse,
+    SessionProgressRequest,
     TestResultCreateRequest,
     TestResultOut,
     UpdateMeRequest,
@@ -111,6 +113,7 @@ from app.services.ecosystem import (
 from app.services.pdf_report import generate_session_pdf
 from app.services.rules import classify_va_eye, evaluate_session, logmar_to_decimal, logmar_to_snellen
 from app.services.stt import preload_whisper_model, transcribe_command
+from app.services.session_cleanup import cleanup_loop
 
 
 @asynccontextmanager
@@ -128,7 +131,12 @@ async def lifespan(_: FastAPI):
         await run_in_threadpool(preload_whisper_model)
     except Exception:
         pass
-    yield
+    # Har soatda 24 soatdan eski yarim qolgan sessiyalar "incomplete" bo'ladi
+    cleanup_task = asyncio.create_task(cleanup_loop(AsyncSessionLocal))
+    try:
+        yield
+    finally:
+        cleanup_task.cancel()
 
 
 settings = get_settings()
@@ -1301,6 +1309,21 @@ async def save_test_result(
         severity=record.severity,
         created_at=record.created_at,
     )
+
+
+@app.post("/api/sessions/{session_id}/progress", status_code=status.HTTP_204_NO_CONTENT)
+async def save_session_progress(
+    session_id: str,
+    body: SessionProgressRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Foydalanuvchi qaysi bosqichga yetganini yozadi (chiqib ketish nuqtasini o'lchash uchun)."""
+    sess, _ = await _get_owned_session(session_id, user, db)
+    if sess.status == "in_progress":
+        sess.last_step = body.step
+        await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @app.post("/api/sessions/{session_id}/finish", response_model=SessionEvaluationOut)

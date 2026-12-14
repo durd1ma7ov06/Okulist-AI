@@ -43,6 +43,7 @@ Har kim **o'z kompyuterida, o'z Claude Code'ida** ishlaydi — bitta chatni bo'l
 - Ishni bo'lib oling (masalan biri — sayt, biri — qurilma), bir faylni bir vaqtda ikki kishi o'zgartirmasin.
 - Ishni boshlashdan oldin `git pull`, tugatgach commit va `git push`.
 - Ikkala ilovadagi `faceEyeGuard.ts` / `useFaceEyeGuard.ts` bir xil — birini o'zgartirsangiz, ikkinchisini ham.
+- **Botni kompyuterda sinash — faqat test bot bilan.** @BotFather'da o'zingizga bot yarating, `.env` da `TELEGRAM_BOT_TOKEN` ni o'shaning tokeniga va `WEBAPP_URL=http://localhost:5174` ga almashtiring. Prod sozlamasi bilan bot kompyuterda o'zi ishga tushmaydi (jonli bot bilan to'qnashuvdan himoya).
 
 **Serverga yuklashdagi himoya** (`deploy.sh` o'zi tekshiradi):
 

@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { formatDate } from '../lib/dateFormat'
 import {
   AlertCircle,
@@ -226,7 +226,7 @@ export function ResultsView({
                         {metric.decimal.toFixed(2)}
                       </p>
                       <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
-                        <motion.div
+                        <m.div
                           className="h-full rounded-full"
                           initial={{ width: 0 }}
                           animate={{ width: `${Math.min(100, Math.round(metric.decimal * 100))}%` }}

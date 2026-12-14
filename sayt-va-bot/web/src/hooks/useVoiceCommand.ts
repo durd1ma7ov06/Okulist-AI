@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LangCode, VocabType } from '../types'
 import { sendSttCommand } from '../lib/api'
 import { matchVocab } from '../lib/vocabMatcher'
+import { downsampleTo16k, encodeWav16k } from '../lib/wavCapture'
 
 export type VoiceStatusState =
   | 'idle'
@@ -39,6 +40,16 @@ interface SpeechRecognitionLike {
   start: () => void
   stop: () => void
 }
+
+// Qurilma bilan bir xil sozlamalar (16 kHz namunada)
+const PRE_ROLL_SAMPLES = 5200 // ~325 ms: harfning boshi kesilmaydi
+const MIN_UTT_SAMPLES = 4400 // 275 ms: qisqa harflar ham tushib qolmaydi
+const MAX_UTT_SAMPLES = 30000 // ~1,9 s
+const SILENCE_HOLD_SAMPLES = 4400 // 275 ms sukunat — gap tugadi
+const VAD_START_MIN = 0.015
+const VAD_START_MAX = 0.05
+const VAD_CONTINUE_MIN = 0.011
+const VAD_CONTINUE_MAX = 0.035
 
 export function useVoiceCommand({
   enabled,
@@ -113,7 +124,7 @@ export function useVoiceCommand({
     if (!activeRef.current || !enabledRef.current) return
     if (acceptedTrialRef.current === activeTrialRef.current) return
     acceptedTrialRef.current = activeTrialRef.current
-    cooldownUntilRef.current = Date.now() + 950
+    cooldownUntilRef.current = Date.now() + 650
     setIsListeningSpeech(false)
     setRecognizedLabel(label)
     setVoiceState('recognized')
@@ -310,142 +321,163 @@ export function useVoiceCommand({
     }
   }, [enabled, markMatched, micReady, paused, srLocaleIndex, srLocales, vocab])
 
-  // Layer B: Adaptive Noise-Floor Energy VAD + MediaRecorder -> faster-whisper backend
+  // Layer B (qurilmadagi usul): doimiy PCM yozish + 0,3 s oldingi ovoz (pre-roll) + energiya VAD
+  // -> 16 kHz WAV -> server (Gemini/Whisper). Avval MediaRecorder ovoz boshlangani SEZILGANDAN keyin
+  // yoqilardi va qisqa harflarning ("N", "T", "K") boshi kesilib qolardi.
   useEffect(() => {
     if (!enabled || !micReady || paused) return
-
-    const analyser = analyserRef.current
+    const ctx = audioCtxRef.current
     const stream = streamRef.current
-    if (!analyser || !stream) return
+    if (!ctx || !stream) return
 
-    const data = new Uint8Array(analyser.fftSize)
-    let rafId = 0
-    let silenceFrames = 0
-    let speechStartedAt = 0
-    let noiseFloor = 0.01
+    let cancelled = false
+    const source = ctx.createMediaStreamSource(stream)
+    const processor = ctx.createScriptProcessor(2048, 1, 1)
+    const silentGain = ctx.createGain()
+    silentGain.gain.value = 0
+    source.connect(processor)
+    processor.connect(silentGain)
+    silentGain.connect(ctx.destination)
+    if (ctx.state === 'suspended') ctx.resume().catch(() => undefined)
 
-    const startSnippetRecording = () => {
-      if (isSpeakingRef.current || typeof MediaRecorder === 'undefined') return
-      if (acceptedTrialRef.current === activeTrialRef.current) return
-      const recordingTrial = activeTrialRef.current
-      isSpeakingRef.current = true
-      setIsListeningSpeech(true)
-      speechStartedAt = Date.now()
-      silenceFrames = 0
+    let preRoll = new Float32Array(0)
+    let activeChunks: Float32Array[] = []
+    let activeLength = 0
+    let speechActive = false
+    let speechOnsetFrames = 0
+    let silenceAfterSpeech = 0
+    let noiseFloor = 0.012
+    let utteranceTrial = activeTrialRef.current
+    let inFlight = false
+    // Server javob berguncha aytilgan oxirgi gap saqlanadi va oldingisi tanilmasa yuboriladi
+    let pending: { samples: Float32Array; trial: string } | null = null
 
-      const chunks: BlobPart[] = []
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/mp4')
-          ? 'audio/mp4'
-          : ''
+    const stale = (trial: string) =>
+      cancelled ||
+      !activeRef.current ||
+      !enabledRef.current ||
+      trial !== activeTrialRef.current ||
+      acceptedTrialRef.current === trial
 
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream)
-      recorderRef.current = recorder
-
-      recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) chunks.push(ev.data)
+    const dispatch = async (samples: Float32Array, trial: string): Promise<void> => {
+      if (stale(trial)) return
+      if (inFlight) {
+        pending = { samples, trial }
+        return
       }
-
-      recorder.onstop = async () => {
-        const spokeDuration = Date.now() - speechStartedAt
-        isSpeakingRef.current = false
-        setIsListeningSpeech(false)
-
-        if (
-          !activeRef.current || !enabledRef.current ||
-          Date.now() < cooldownUntilRef.current ||
-          recordingTrial !== activeTrialRef.current ||
-          acceptedTrialRef.current === recordingTrial
-        ) return
-        if (spokeDuration < 110) return
-
-        const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
-        if (blob.size < 650) return
-
-        setIsProcessing(true)
-        setVoiceState('processing')
-        try {
-          const res = await sendSttCommand(blob, vocab, sessionId, expectedRef.current)
-          if (
-            !activeRef.current || !enabledRef.current ||
-            Date.now() < cooldownUntilRef.current ||
-            recordingTrial !== activeTrialRef.current ||
-            acceptedTrialRef.current === recordingTrial
-          ) return
-          if (res.raw_transcript) {
-            setLastTranscript(res.raw_transcript)
-          }
-          const verified = matchVocab(res.raw_transcript || '', vocab)
-          const sttConfirmed =
-            res.label &&
-            res.confidence >= 0.78 &&
-            (res.label === verified.label || verified.label === null)
-          if (sttConfirmed && res.label) {
-            markMatched(res.label, res.raw_transcript || res.label)
-          } else {
-            setVoiceState('unrecognized')
-            if (res.raw_transcript) {
-              onUnrecognizedRef.current?.(res.raw_transcript)
-            }
-          }
-        } catch {
-          if (recordingTrial === activeTrialRef.current && acceptedTrialRef.current !== recordingTrial) {
-            setVoiceState('connection_error')
-          }
-        } finally {
-          setIsProcessing(false)
+      inFlight = true
+      setIsProcessing(true)
+      setVoiceState('processing')
+      try {
+        const res = await sendSttCommand(encodeWav16k(samples), vocab, sessionId, expectedRef.current)
+        if (stale(trial)) return
+        if (res.raw_transcript) setLastTranscript(res.raw_transcript)
+        const verified = matchVocab(res.raw_transcript || '', vocab)
+        const sttConfirmed =
+          res.label && res.confidence >= 0.78 && (res.label === verified.label || verified.label === null)
+        if (sttConfirmed && res.label) {
+          markMatched(res.label, res.raw_transcript || res.label)
+        } else {
+          setVoiceState('unrecognized')
+          if (res.raw_transcript) onUnrecognizedRef.current?.(res.raw_transcript)
         }
+      } catch {
+        if (!stale(trial)) setVoiceState('connection_error')
+      } finally {
+        inFlight = false
+        setIsProcessing(false)
+        const next = pending
+        pending = null
+        // Javob qabul qilingan bo'lsa, navbatdagi gap shu harfning takrori — tashlanadi
+        if (next && !stale(next.trial)) void dispatch(next.samples, next.trial)
       }
-
-      recorder.start(150)
-      window.setTimeout(() => {
-        if (recorder.state === 'recording') {
-          recorder.stop()
-        }
-      }, 1100)
     }
 
-    const tick = () => {
-      analyser.getByteTimeDomainData(data)
-      let sum = 0
-      for (let i = 0; i < data.length; i++) {
-        const v = (data[i] - 128) / 128
-        sum += v * v
-      }
-      const rms = Math.sqrt(sum / data.length)
-      setVolumeLevel(Math.min(1, rms * 7))
+    processor.onaudioprocess = (ev) => {
+      if (cancelled || !enabledRef.current) return
+      const pcm16 = downsampleTo16k(ev.inputBuffer.getChannelData(0), ctx.sampleRate)
+      let sumSq = 0
+      for (let i = 0; i < pcm16.length; i++) sumSq += pcm16[i] * pcm16[i]
+      const rms = Math.sqrt(sumSq / pcm16.length)
+      setVolumeLevel(Math.min(1, rms * 9))
 
-      if (!isSpeakingRef.current) {
-        // Slowly adapt ambient noise floor when quiet
-        if (rms < 0.04) {
-          noiseFloor = noiseFloor * 0.96 + rms * 0.04
+      if (Date.now() < cooldownUntilRef.current || acceptedTrialRef.current === activeTrialRef.current) {
+        speechActive = false
+        speechOnsetFrames = 0
+        activeChunks = []
+        activeLength = 0
+        silenceAfterSpeech = 0
+        if (isSpeakingRef.current) {
+          isSpeakingRef.current = false
+          setIsListeningSpeech(false)
         }
-        const triggerThreshold = Math.max(0.015, noiseFloor * 2.3)
-        if (rms > triggerThreshold && Date.now() > cooldownUntilRef.current) {
-          startSnippetRecording()
-        }
-      } else {
-        const stopThreshold = Math.max(0.011, noiseFloor * 1.5)
-        const elapsed = Date.now() - speechStartedAt
-        if (rms < stopThreshold) {
-          silenceFrames += 1
-          if (elapsed >= 220 && silenceFrames > 14 && recorderRef.current?.state === 'recording') {
-            recorderRef.current.stop()
+        return
+      }
+
+      if (!speechActive) {
+        if (rms < noiseFloor * 1.4) noiseFloor = noiseFloor * 0.94 + rms * 0.06
+        const combined = new Float32Array(Math.min(PRE_ROLL_SAMPLES, preRoll.length + pcm16.length))
+        const keep = Math.max(0, combined.length - pcm16.length)
+        if (keep > 0) combined.set(preRoll.subarray(preRoll.length - keep), 0)
+        combined.set(pcm16.subarray(Math.max(0, pcm16.length - combined.length)), keep)
+        preRoll = combined
+
+        const startThreshold = Math.min(VAD_START_MAX, Math.max(VAD_START_MIN, noiseFloor * 2.2))
+        if (rms > startThreshold) {
+          speechOnsetFrames++
+          if (speechOnsetFrames >= 2) {
+            speechActive = true
+            speechOnsetFrames = 0
+            silenceAfterSpeech = 0
+            utteranceTrial = activeTrialRef.current
+            activeChunks = [preRoll, new Float32Array(pcm16)]
+            activeLength = preRoll.length + pcm16.length
+            isSpeakingRef.current = true
+            setIsListeningSpeech(true)
           }
         } else {
-          silenceFrames = 0
+          speechOnsetFrames = 0
         }
+        return
       }
 
-      rafId = window.requestAnimationFrame(tick)
+      activeChunks.push(new Float32Array(pcm16))
+      activeLength += pcm16.length
+      const continueThreshold = Math.min(VAD_CONTINUE_MAX, Math.max(VAD_CONTINUE_MIN, noiseFloor * 1.6))
+      silenceAfterSpeech = rms < continueThreshold ? silenceAfterSpeech + pcm16.length : 0
+
+      if (
+        activeLength >= MAX_UTT_SAMPLES ||
+        (activeLength >= MIN_UTT_SAMPLES && silenceAfterSpeech >= SILENCE_HOLD_SAMPLES)
+      ) {
+        speechActive = false
+        isSpeakingRef.current = false
+        setIsListeningSpeech(false)
+        const merged = new Float32Array(activeLength)
+        let cursor = 0
+        for (const c of activeChunks) {
+          merged.set(c, cursor)
+          cursor += c.length
+        }
+        activeChunks = []
+        activeLength = 0
+        silenceAfterSpeech = 0
+        preRoll = new Float32Array(0)
+        void dispatch(merged, utteranceTrial)
+      }
     }
 
-    rafId = window.requestAnimationFrame(tick)
     return () => {
-      window.cancelAnimationFrame(rafId)
+      cancelled = true
+      processor.onaudioprocess = null
+      try {
+        source.disconnect()
+        processor.disconnect()
+        silentGain.disconnect()
+      } catch {
+        // ignore
+      }
+      isSpeakingRef.current = false
     }
   }, [enabled, markMatched, micReady, paused, sessionId, vocab])
 

@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { formatDate } from '../lib/dateFormat'
 import {
   AlertCircle,
@@ -175,14 +175,14 @@ export function ResultsHistoryView({
                 const areaPath = `${linePath} L ${coords[coords.length - 1].x} 86 L ${coords[0].x} 86 Z`
                 return (
                   <>
-                    <motion.path
+                    <m.path
                       d={areaPath}
                       fill="url(#trendFill)"
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       transition={{ duration: 0.45, delay: 0.15 }}
                     />
-                    <motion.path
+                    <m.path
                       d={linePath}
                       fill="none"
                       stroke="var(--primary)"

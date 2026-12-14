@@ -6,6 +6,7 @@ import {
   assessOptotypeRenderability,
   calcOptotypeHeightPx,
   calcPxPerMm,
+  DESKTOP_DISTANCE_MM,
 } from '../lib/optotype'
 import type { LangCode } from '../types'
 import { VoiceStatusBar } from './VoiceStatusBar'
@@ -35,7 +36,7 @@ export function CalibrationView({
   const [muted, setMuted] = useState(false)
 
   const pxPerMm = calcPxPerMm(cardWidthPx)
-  const heightAt0 = calcOptotypeHeightPx(0.0, 1000, pxPerMm)
+  const heightAt0 = calcOptotypeHeightPx(0.0, DESKTOP_DISTANCE_MM, pxPerMm)
   const renderCheck = assessOptotypeRenderability(heightAt0)
 
   const voice = useVoiceCommand({
@@ -211,7 +212,7 @@ export function CalibrationView({
         </button>
         <button
           type="button"
-          onClick={() => onConfirm(pxPerMm, 1000)}
+          onClick={() => onConfirm(pxPerMm, DESKTOP_DISTANCE_MM)}
           className="glass-cta min-h-[54px] w-full rounded-[20px] px-6 font-bold transition-transform duration-150 active:scale-[0.98]"
         >
           {t.continueBtn}

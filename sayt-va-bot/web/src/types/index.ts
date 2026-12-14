@@ -266,6 +266,8 @@ export interface EyeTestResultPayload {
   decimal: number
   snellen: string
   rows: RowTrialRecord[]
+  /** Kamera ko'zni aniqlay olmagani uchun test ko'z nazoratisiz davom ettirilgan */
+  eye_guard_bypassed?: boolean
 }
 
 export interface SttResponse {

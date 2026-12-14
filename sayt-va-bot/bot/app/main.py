@@ -6,6 +6,7 @@ from html import escape
 import hashlib
 import hmac
 import logging
+import os
 from pathlib import Path
 import secrets
 import sys
@@ -34,7 +35,7 @@ _API_APP = Path(__file__).resolve().parents[2] / "api" / "app"
 if _API_APP.exists() and str(_API_APP) not in _bot_app_pkg.__path__:
     _bot_app_pkg.__path__.append(str(_API_APP))
 
-from app.config import get_bot_settings
+from app.config import get_bot_settings, prod_bot_conflict
 from app.db import (
     AsyncSessionLocal,
     EyeExerciseLog,
@@ -1350,6 +1351,10 @@ async def configure_bot_commands(bot: Bot, webapp_url: str) -> None:
 
 async def main() -> None:
     settings = get_bot_settings()
+    conflict = prod_bot_conflict(settings.webapp_url, __file__, os.environ.get("OKULIST_ALLOW_PROD_BOT"))
+    if conflict:
+        logger.error(conflict)
+        return
     await init_bot_db()
     if not settings.telegram_bot_token:
         logger.warning("TELEGRAM_BOT_TOKEN is empty; bot exiting cleanly until configured.")

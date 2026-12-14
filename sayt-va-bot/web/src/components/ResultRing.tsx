@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { m } from 'framer-motion'
 import { AlertTriangle, CheckCircle2, ShieldAlert } from 'lucide-react'
 import type { Severity } from '../types'
 
@@ -35,7 +35,7 @@ export function ResultRing({ severity, label }: ResultRingProps) {
             stroke="var(--border)"
             strokeWidth="10"
           />
-          <motion.circle
+          <m.circle
             cx="64"
             cy="64"
             r={radius}

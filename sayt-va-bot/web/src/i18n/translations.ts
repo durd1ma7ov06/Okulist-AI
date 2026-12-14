@@ -155,16 +155,16 @@ export const translations: Record<
     calibrationPxReadout: 'Aniqlangan zichlik',
     calibrationDistanceTitle: 'Masofa va yorug‘lik qoidasi',
     calibrationDistanceBody:
-      "Telefonni ko'z darajasida 1 metr (taxminan 1 katta qadam) uzoqlikka qo'ying. Ko'zoynak taqsangiz, uni yechmasdan o'ting.",
+      "Kompyuter ekranidan 60–70 sm (qo'l uzunligicha) uzoqlikda o'tiring, ekran ko'z darajasida bo'lsin. Telefonda — qo'lni cho'zib, taxminan 60 sm. Ko'zoynak taqsangiz, yechmang.",
     calibrationBrightnessTip: "Ekran porloqligini 70–100% qilib oling.",
     calibrationSmallWarning:
       "Eslatma: bu ekranda eng mayda qatorlar (logMAR 0.0 / -0.1) chiziq qalinligi 1.5 px dan kichik bo'lishi mumkin.",
     coverLeftTitle: "Avval O'NG ko'zni tekshiramiz",
     coverLeftBody:
-      "Chap ko'zingizni kaftingiz bilan muloyim yoping (ko'z olmasini bosmang). Telefon 1 metr masofada tursin.",
+      "Ekrandan 60–70 sm (qo'l uzunligicha) uzoqlikda o'tiring. Chap ko'zingizni yuming yoki kaft bilan yoping — kamera tekshiradi. O'ng ko'z ochiq qolsin.",
     coverRightTitle: 'Endi CHAP ko‘zni tekshiramiz',
     coverRightBody:
-      "O'ng ko'zingizni kaftingiz bilan muloyim yoping (ko'z olmasini bosmang).",
+      "O'ng ko'zingizni yuming yoki kaft bilan yoping — kamera tekshiradi. Chap ko'z ochiq qolsin, masofa 60–70 sm.",
     readyEyeBtn: "Tayyorman, boshlash",
     testRowLabel: 'Qator',
     testEyeRight: "O'ng ko'z (OD)",
@@ -261,16 +261,16 @@ export const translations: Record<
     calibrationPxReadout: 'Аниқланган зичлик',
     calibrationDistanceTitle: 'Масофа ва ёруғлик қоидаси',
     calibrationDistanceBody:
-      'Телефонни кўз даражасида 1 метр (тахминан 1 катта қадам) узоқликка қўйинг. Кўзойнак тақсангиз, уни ечмасдан ўтинг.',
+      'Компьютер экранидан 60–70 см (қўл узунлигича) узоқликда ўтиринг, экран кўз даражасида бўлсин. Телефонда — қўлни чўзиб, тахминан 60 см. Кўзойнак тақсангиз, ечманг.',
     calibrationBrightnessTip: 'Экран порлоқлигини 70–100% қилиб олинг.',
     calibrationSmallWarning:
       'Эслатма: бу экранда энг майда қаторлар (logMAR 0.0 / -0.1) чизиқ қалинлиги 1.5 px дан кичик бўлиши мумкин.',
     coverLeftTitle: 'Аввал ЎНГ кўзни текширамиз',
     coverLeftBody:
-      'Чап кўзингизни кафтингиз билан мулойим ёпинг (кўз олмасини босманг). Телефон 1 метр масофада турсин.',
+      'Экрандан 60–70 см (қўл узунлигича) узоқликда ўтиринг. Чап кўзингизни юминг ёки кафт билан ёпинг — камера текширади. Ўнг кўз очиқ қолсин.',
     coverRightTitle: 'Энди ЧАП кўзни текширамиз',
     coverRightBody:
-      'Ўнг кўзингизни кафтингиз билан мулойим ёпинг (кўз олмасини босманг).',
+      'Ўнг кўзингизни юминг ёки кафт билан ёпинг — камера текширади. Чап кўз очиқ қолсин, масофа 60–70 см.',
     readyEyeBtn: 'Тайёрман, бошлаш',
     testRowLabel: 'Қатор',
     testEyeRight: 'Ўнг кўз (OD)',
@@ -367,15 +367,15 @@ export const translations: Record<
     calibrationPxReadout: 'Определённая плотность',
     calibrationDistanceTitle: 'Дистанция и освещение',
     calibrationDistanceBody:
-      'Расположите телефон на уровне глаз на расстоянии 1 метр (~1 большой шаг). Если носите очки, не снимайте их.',
+      'Сядьте в 60–70 см от экрана компьютера (на расстоянии вытянутой руки), экран на уровне глаз. С телефоном — вытянутая рука, около 60 см. Очки не снимайте.',
     calibrationBrightnessTip: 'Установите яркость экрана на 70–100%.',
     calibrationSmallWarning:
       'Примечание: на этом экране самые мелкие строки (logMAR 0.0 / -0.1) имеют толщину штриха менее 1.5 px.',
     coverLeftTitle: 'Сначала проверяем ПРАВЫЙ глаз',
     coverLeftBody:
-      'Мягко прикройте левый глаз ладонью (не нажимайте на веко). Держите телефон на расстоянии 1 м.',
+      'Сядьте в 60–70 см от экрана. Закройте левый глаз или прикройте его ладонью — камера проверит. Правый глаз держите открытым.',
     coverRightTitle: 'Теперь проверяем ЛЕВЫЙ глаз',
-    coverRightBody: 'Мягко прикройте правый глаз ладонью (не нажимайте на веко).',
+    coverRightBody: 'Закройте правый глаз или прикройте его ладонью — камера проверит. Левый глаз открыт, расстояние 60–70 см.',
     readyEyeBtn: 'Готов, начать',
     testRowLabel: 'Строка',
     testEyeRight: 'Правый глаз (OD)',

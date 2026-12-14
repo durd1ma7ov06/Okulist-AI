@@ -211,6 +211,16 @@ class SessionOut(BaseModel):
     overall: str | None
 
 
+SessionStep = Literal[
+    "prep", "cover_left", "test_od", "cover_right", "test_os", "test_color",
+    "test_astig", "test_amsler", "test_near", "results",
+]
+
+
+class SessionProgressRequest(BaseModel):
+    step: SessionStep
+
+
 class TestResultCreateRequest(BaseModel):
     test_code: Literal["va", "va_letters", "color", "astig", "amsler", "near", "survey"]
     eye: EyeCode
@@ -365,6 +375,8 @@ class FunnelAnalyticsOut(BaseModel):
     referrals_sent: int
     referrals_attended: int
     referral_attendance_rate: float
+    # Tugallanmagan sessiyalar qaysi bosqichda to'xtagan: {"cover_left": 4, ...}
+    drop_off_by_step: dict[str, int] = {}
 
 
 class DemoSeedOut(BaseModel):

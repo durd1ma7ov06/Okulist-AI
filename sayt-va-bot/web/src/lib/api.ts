@@ -399,6 +399,18 @@ export async function createSession(body: {
   })
 }
 
+export type SessionStep =
+  | 'prep' | 'cover_left' | 'test_od' | 'cover_right' | 'test_os' | 'test_color'
+  | 'test_astig' | 'test_amsler' | 'test_near' | 'results'
+
+/** Bosqichni yozish: o'lchov uchun, xato bo'lsa jim o'tkazib yuboriladi (testni to'xtatmaydi). */
+export function saveSessionProgress(sessionId: string, step: SessionStep): void {
+  request(`/api/sessions/${sessionId}/progress`, {
+    method: 'POST',
+    body: JSON.stringify({ step }),
+  }).catch(() => undefined)
+}
+
 export async function saveVAResult(
   sessionId: string,
   payload: EyeTestResultPayload,
@@ -459,7 +471,7 @@ export async function sendSttCommand(
   expected?: string,
 ): Promise<SttResponse> {
   const form = new FormData()
-  form.append('audio', audioBlob, 'command.webm')
+  form.append('audio', audioBlob, audioBlob.type === 'audio/wav' ? 'utterance.wav' : 'command.webm')
   form.append('vocab', vocab)
   if (sessionId) form.append('session_id', sessionId)
   if (expected) form.append('expected', expected)

@@ -181,7 +181,16 @@ async def compute_funnel_analytics(db: AsyncSession) -> dict[str, Any]:
         )
     ).scalar_one()
 
+    drop_rows = (
+        await db.execute(
+            select(func.coalesce(Session.last_step, "unknown"), func.count())
+            .where(Session.status.in_(("in_progress", "incomplete")))
+            .group_by(func.coalesce(Session.last_step, "unknown"))
+        )
+    ).all()
+
     return {
+        "drop_off_by_step": {step: count for step, count in drop_rows},
         "total_sessions": total_sessions,
         "completed_sessions": completed_sessions,
         "completion_rate": round((completed_sessions / total_sessions) * 100, 1)

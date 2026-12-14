@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, m } from 'framer-motion'
 import {
   ArrowLeft,
   ArrowRight,
@@ -435,7 +435,7 @@ export function LandingAndAuthView({
       <AnimatePresence mode="wait">
         {/* ================= SCREEN 1: ANIMATED LANDING PAGE ================= */}
         {screen === 'landing' && (
-          <motion.main
+          <m.main
             key="landing"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -445,7 +445,7 @@ export function LandingAndAuthView({
           >
             {/* Hero Section matching 01_landing_page.png */}
             <section id="hero-top" className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[1.02fr_0.98fr]">
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, x: -16 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.4 }}
@@ -470,7 +470,7 @@ export function LandingAndAuthView({
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <motion.button
+                  <m.button
                     type="button"
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
@@ -479,7 +479,7 @@ export function LandingAndAuthView({
                   >
                     {isRu ? 'Начать бесплатно' : 'Bepul boshlash'}
                     <ArrowRight className="h-4 w-4" />
-                  </motion.button>
+                  </m.button>
                   <button
                     type="button"
                     onClick={() => scrollToSection('how-it-works')}
@@ -488,16 +488,16 @@ export function LandingAndAuthView({
                     {isRu ? 'Как работает' : 'Qanday ishlaydi'}
                   </button>
                 </div>
-              </motion.div>
+              </m.div>
 
               {/* Right Floating Interactive Mockup Card matching 01_landing_page.png */}
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, x: 16 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.45, delay: 0.08 }}
                 className="relative"
               >
-                <motion.div
+                <m.div
                   animate={{ y: [0, -6, 0] }}
                   transition={{ duration: 5.5, repeat: Infinity, ease: 'easeInOut' }}
                   className="glass-panel relative overflow-hidden rounded-[28px] p-4 shadow-xl sm:p-5"
@@ -535,7 +535,7 @@ export function LandingAndAuthView({
                       </div>
 
                       <div className="grid grid-cols-2 gap-2.5">
-                        <motion.button
+                        <m.button
                           type="button"
                           whileHover={{ scale: 1.03 }}
                           onClick={() => setScreen('register')}
@@ -546,9 +546,9 @@ export function LandingAndAuthView({
                             <span className="text-xs font-extrabold">{isRu ? 'Тест букв' : 'Harf testi'}</span>
                           </div>
                           <ChevronRight className="h-4 w-4 text-[var(--primary)]" />
-                        </motion.button>
+                        </m.button>
 
-                        <motion.button
+                        <m.button
                           type="button"
                           whileHover={{ scale: 1.03 }}
                           onClick={() => setScreen('register')}
@@ -563,7 +563,7 @@ export function LandingAndAuthView({
                             <span className="text-xs font-extrabold">{isRu ? 'Цветовой' : 'Rang testi'}</span>
                           </div>
                           <ChevronRight className="h-4 w-4 text-[var(--primary)]" />
-                        </motion.button>
+                        </m.button>
                       </div>
 
                       {/* Decorative Sample Preview Chart cleanly marked as Namuna */}
@@ -574,7 +574,7 @@ export function LandingAndAuthView({
                             {isRu ? 'Пример интерфейса' : "Namuna ko'rinishi"}
                           </span>
                         </div>
-                        <motion.svg
+                        <m.svg
                           viewBox="0 0 260 66"
                           className="h-14 w-full"
                           initial={{ clipPath: 'inset(0 100% 0 0)' }}
@@ -606,12 +606,12 @@ export function LandingAndAuthView({
                           ].map(([cx, cy], idx) => (
                             <circle key={idx} cx={cx} cy={cy} r="3.4" fill="#ffffff" stroke="var(--primary)" strokeWidth="2" />
                           ))}
-                        </motion.svg>
+                        </m.svg>
                       </div>
                     </div>
                   </div>
-                </motion.div>
-              </motion.div>
+                </m.div>
+              </m.div>
             </section>
 
             {/* Minimalist 3-Step Strip */}
@@ -705,11 +705,11 @@ export function LandingAndAuthView({
               <Info className="h-3.5 w-3.5 shrink-0" />
               {isRu ? 'Скрининг не заменяет диагноз врача.' : 'Skrining shifokor tashxisini almashtirmaydi.'}
             </footer>
-          </motion.main>
+          </m.main>
         )}
 
         {screen === 'how' && (
-          <motion.div key="how" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <m.div key="how" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
             <HowItWorksView
               isRu={isRu}
               onRegister={() => {
@@ -719,12 +719,12 @@ export function LandingAndAuthView({
               }}
               onHome={() => scrollToSection('hero-top')}
             />
-          </motion.div>
+          </m.div>
         )}
 
         {/* ================= SCREEN 2: RO'YXATDAN O'TISH (02_royxatdan_otish.png) ================= */}
         {screen === 'register' && (
-          <motion.main
+          <m.main
             key="register"
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -902,12 +902,12 @@ export function LandingAndAuthView({
                 </button>
               </p>
             </form>
-          </motion.main>
+          </m.main>
         )}
 
         {/* ================= SCREEN 3: 6-DIGIT OTP VERIFICATION (03_kodni_tasdiqlash.png) ================= */}
         {screen === 'verify' && (
-          <motion.main
+          <m.main
             key="verify"
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1060,12 +1060,12 @@ export function LandingAndAuthView({
                 </button>
               </div>
             </form>
-          </motion.main>
+          </m.main>
         )}
 
         {/* ================= SCREEN 4: KIRISH / FORGOT PASSWORD ================= */}
         {(screen === 'login' || screen === 'forgot_pw') && (
-          <motion.main
+          <m.main
             key="login"
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1294,7 +1294,7 @@ export function LandingAndAuthView({
                 </>
               )}
             </div>
-          </motion.main>
+          </m.main>
         )}
       </AnimatePresence>
     </div>

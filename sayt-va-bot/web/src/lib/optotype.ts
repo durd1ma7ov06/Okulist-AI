@@ -7,6 +7,10 @@ export const BANK_CARD_WIDTH_MM = 85.6
 export const LOGMAR_ROWS = [1.0, 0.8, 0.6, 0.4, 0.3, 0.2, 0.1, 0.0] as const
 
 export const START_ROW_INDEX = 1 // logMAR 0.8
+/** Kompyuter ekranigacha masofa: 60–70 sm oralig'ining o'rtasi */
+export const DESKTOP_DISTANCE_MM = 650
+/** Kamera o'lchagan masofa shu oraliqda bo'lsa — to'g'ri o'tiribdi */
+export const DESKTOP_DISTANCE_RANGE_CM: [number, number] = [55, 78]
 export const MAX_TRIALS_PER_ROW = 3
 export const PASS_THRESHOLD = 2
 export const TRIAL_TIMEOUT_SECONDS = 10
@@ -28,8 +32,9 @@ export interface AutoViewingProfile {
 }
 
 export function detectOptimalViewingProfile(): AutoViewingProfile {
+  // Kompyuterda odam ekrandan 60–70 sm (qo'l uzunligi) uzoqlikda o'tiradi — o'rtachasi 65 sm
   if (typeof window === 'undefined') {
-    return { deviceKind: 'desktop', pxPerMm: 3.78, distanceMm: 1000 }
+    return { deviceKind: 'desktop', pxPerMm: 3.78, distanceMm: DESKTOP_DISTANCE_MM }
   }
   const width = window.innerWidth
   const coarsePointer =
@@ -42,7 +47,7 @@ export function detectOptimalViewingProfile(): AutoViewingProfile {
   if (coarsePointer || width <= 1024) {
     return { deviceKind: 'tablet', pxPerMm: 5.0, distanceMm: 700 }
   }
-  return { deviceKind: 'desktop', pxPerMm: 3.78, distanceMm: 1000 }
+  return { deviceKind: 'desktop', pxPerMm: 3.78, distanceMm: DESKTOP_DISTANCE_MM }
 }
 
 export function calcPxPerMm(rectWidthCssPx: number): number {
@@ -180,4 +185,57 @@ export function decideNextStaircaseStep(
     nextRowIndex: null,
     bestLogMar: smallestPassed,
   }
+}
+
+/**
+ * Ikki bosqichli zinapoya (qurilmadagi bilan bir xil mantiq):
+ * 1) Tez tushish — har qatorda BITTA harf; to'g'ri bo'lsa darhol kichikroq qator.
+ * 2) Aniqlash — birinchi xatodan keyin to'liq qator (3 tadan 2 tasi). Natija faqat
+ *    to'liq qatorlardan olinadi; har qator ko'pi bilan bir marta tekshiriladi — test doim tugaydi.
+ */
+export type StaircasePhase = 'descent' | 'full'
+
+export interface StaircaseState {
+  rowIdx: number
+  phase: StaircasePhase
+  passedRows: number[]
+  failedRows: number[]
+}
+
+export interface StaircaseStep {
+  state: StaircaseState
+  finished: boolean
+  finalLogMar: number
+}
+
+/** Eng katta qator ham o'qilmadi */
+export const WORSE_THAN_CHART_LOGMAR = 1.1
+
+export function initialStaircase(startRow: number = START_ROW_INDEX): StaircaseState {
+  return { rowIdx: startRow, phase: 'descent', passedRows: [], failedRows: [] }
+}
+
+export function trialsForPhase(phase: StaircasePhase): number {
+  return phase === 'descent' ? 1 : MAX_TRIALS_PER_ROW
+}
+
+export function advanceStaircase(state: StaircaseState, rowPassed: boolean): StaircaseStep {
+  const last = LOGMAR_ROWS.length - 1
+  const r = state.rowIdx
+  const cont = (next: StaircaseState): StaircaseStep => ({ state: next, finished: false, finalLogMar: LOGMAR_ROWS[next.rowIdx] })
+  const finish = (logMar: number, next: StaircaseState): StaircaseStep => ({ state: next, finished: true, finalLogMar: logMar })
+
+  if (state.phase === 'descent') {
+    if (rowPassed && r < last) return cont({ ...state, rowIdx: r + 1 })
+    return cont({ ...state, phase: 'full' })
+  }
+  if (rowPassed) {
+    const next = { ...state, passedRows: [...state.passedRows, r] }
+    if (r >= last || state.failedRows.includes(r + 1)) return finish(LOGMAR_ROWS[r], next)
+    return cont({ ...next, rowIdx: r + 1 })
+  }
+  const next = { ...state, failedRows: [...state.failedRows, r] }
+  if (r === 0) return finish(WORSE_THAN_CHART_LOGMAR, next)
+  if (state.passedRows.includes(r - 1)) return finish(LOGMAR_ROWS[r - 1], next)
+  return cont({ ...next, rowIdx: r - 1 })
 }

@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion'
+import { m as MotionM } from 'framer-motion'
 import { formatDate } from '../lib/dateFormat'
 import {
   AlertTriangle,
@@ -366,7 +366,7 @@ export function CareAndChatView({
             ) : (
               <>
                 {aiMsgs.map((m) => (
-                  <motion.div
+                  <MotionM.div
                     key={m.id}
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -399,10 +399,10 @@ export function CareAndChatView({
                         </div>
                       )}
                     </div>
-                  </motion.div>
+                  </MotionM.div>
                 ))}
                 {aiSending && (
-                  <motion.div
+                  <MotionM.div
                     initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     className="flex items-start gap-2.5 justify-start"
@@ -415,7 +415,7 @@ export function CareAndChatView({
                       <span className="typing-dot h-2 w-2 rounded-full bg-[var(--primary)]" style={{ animationDelay: '160ms' }} />
                       <span className="typing-dot h-2 w-2 rounded-full bg-[var(--primary)]" style={{ animationDelay: '320ms' }} />
                     </div>
-                  </motion.div>
+                  </MotionM.div>
                 )}
                 <div ref={aiEndRef} />
               </>
