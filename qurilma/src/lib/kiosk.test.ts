@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   calcOptotypeHeightPx,
-  checkRowEarlyOutcome,
-  decideNextStaircaseStep,
+  GOLOVIN_DECIMALS,
+  LOGMAR_ROWS,
   logMarToDecimal,
   logMarToSnellen,
 } from './optotype'
@@ -20,21 +20,11 @@ describe('Kiosk optotype & staircase clinical math', () => {
     expect(logMarToSnellen(0.0)).toBe('6/6')
   })
 
-  it('passes or fails row early after 3 clear trials', () => {
-    expect(checkRowEarlyOutcome(3, 3)).toBe('pass')
-    expect(checkRowEarlyOutcome(0, 3)).toBe('fail')
-    expect(checkRowEarlyOutcome(2, 3)).toBe('continue')
-  })
-
-  it('stops staircase cleanly after consecutive failure or floor', () => {
-    expect(decideNextStaircaseStep(0, false, true)).toEqual({
-      nextRowIndex: 0,
-      finished: true,
-      finalLogMar: 1.0,
-    })
-    const stop = decideNextStaircaseStep(6, false, true)
-    expect(stop.finished).toBe(true)
-    expect(stop.nextRowIndex).toBe(5)
+  it("Golovin qatorlari: o'nlik 0.1 … 1.0 aniq chiqadi", () => {
+    expect(GOLOVIN_DECIMALS).toEqual([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+    expect(LOGMAR_ROWS.map(logMarToDecimal)).toEqual(GOLOVIN_DECIMALS)
+    expect(LOGMAR_ROWS[0]).toBe(1)
+    expect(LOGMAR_ROWS[9]).toBe(0)
   })
 })
 

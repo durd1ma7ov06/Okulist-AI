@@ -2,25 +2,25 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, Eye, HelpCircle, LogOut, Mic, MicOff, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
+import { isEyeDebugEnabled } from '../lib/faceEyeGuard'
 import { useVoiceCommand, type VoiceStatusState } from '../hooks/useVoiceCommand'
 import {
   LOGMAR_ROWS,
-  MAX_TRIALS_PER_ROW,
   OPTOTYPE_LETTERS,
   SIVTSEV_LETTERS,
   START_ROW_INDEX,
   TRIAL_TIMEOUT_SECONDS,
+  WORSE_THAN_CHART_LOGMAR,
+  advanceGolovin,
   assessOptotypeRenderability,
   calcOptotypeHeightPx,
-  checkRowEarlyOutcome,
-  advanceStaircase,
   generateRowLetters,
-  initialStaircase,
-  trialsForPhase,
-  type StaircaseState,
+  initialGolovin,
+  type GolovinState,
   logMarToDecimal,
   logMarToSnellen,
 } from '../lib/optotype'
+import { markKioskActivity } from '../lib/activity'
 import { playCue, playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import { matchLetterCommand } from '../lib/vocabMatcher'
 import type { EyeCode, EyeTestResultPayload, LangCode, LetterAlphabet, OptotypeLetter, RowTrialRecord } from '../types'
@@ -107,14 +107,12 @@ export function KioskVisionTestView({
 }: KioskVisionTestViewProps) {
   const isRu = lang === 'ru'
 
-  const [staircase, setStaircase] = useState<StaircaseState>(() => initialStaircase(START_ROW_INDEX))
+  const [staircase, setStaircase] = useState<GolovinState>(() => initialGolovin(START_ROW_INDEX))
   const rowIdx = staircase.rowIdx
-  const trialsThisRow = trialsForPhase(staircase.phase)
-  const [trialIdx, setTrialIdx] = useState(0)
-  const [rowLetters, setRowLetters] = useState<OptotypeLetter[]>(() =>
-    generateRowLetters(MAX_TRIALS_PER_ROW, undefined, alphabet),
+  // Har safar bitta harf; ketma-ket bir xil harf chiqmaydi
+  const [currentLetter, setCurrentLetter] = useState<OptotypeLetter>(
+    () => generateRowLetters(1, undefined, alphabet)[0],
   )
-  const [correctCount, setCorrectCount] = useState(0)
   const [timeLeft, setTimeLeft] = useState(TRIAL_TIMEOUT_SECONDS)
   const [micRetryKey, setMicRetryKey] = useState(0)
   const [missesCount, setMissesCount] = useState(0)
@@ -159,7 +157,6 @@ export function KioskVisionTestView({
   pausedRef.current = paused
 
   const currentLogMar = LOGMAR_ROWS[rowIdx]
-  const currentLetter = rowLetters[trialIdx] ?? rowLetters[0]
   const sizePx = useMemo(
     () => calcOptotypeHeightPx(currentLogMar, distanceMm, pxPerMm),
     [currentLogMar, distanceMm, pxPerMm],
@@ -174,8 +171,11 @@ export function KioskVisionTestView({
   useEffect(() => {
     if (!renderability.renderable && !completedRef.current) {
       completedRef.current = true
-      const bestIdx = Math.max(0, rowIdx - 1)
-      const lm = LOGMAR_ROWS[bestIdx]
+      // Bu qatorni ekran chiza olmaydi: oldingi qator o'qilgan bo'lsagina natija sifatida olinadi
+      const prevTally = staircase.tallies[rowIdx - 1]
+      const lm = rowIdx > 0 && prevTally && prevTally.correct > prevTally.shown - prevTally.correct
+        ? LOGMAR_ROWS[rowIdx - 1]
+        : WORSE_THAN_CHART_LOGMAR
       onComplete({
         eye,
         mode: 'letters',
@@ -186,7 +186,7 @@ export function KioskVisionTestView({
         steps: stepsRef.current,
       })
     }
-  }, [eye, onComplete, renderability.renderable, rowIdx])
+  }, [eye, onComplete, renderability.renderable, rowIdx, staircase.tallies])
 
   const recordTrialOutcome = useCallback(
     (isCorrect: boolean, heardLabel?: string) => {
@@ -196,9 +196,7 @@ export function KioskVisionTestView({
       const reactionMs = Math.round(performance.now() - trialStartRef.current)
       reactionSumRef.current += reactionMs
 
-      const nextShown = trialIdx + 1
-      const nextCorrect = correctCount + (isCorrect ? 1 : 0)
-
+      markKioskActivity()
       playCue(isCorrect ? 'ok' : 'miss')
       setFeedbackPulse(isCorrect ? 'ok' : 'miss')
       if (isCorrect) {
@@ -220,30 +218,20 @@ export function KioskVisionTestView({
         setFeedbackPulse(null)
         setFeedbackText(null)
         if (completedRef.current) return
-
-        const early = checkRowEarlyOutcome(nextCorrect, nextShown, trialsThisRow)
-        if (early === 'continue' && nextShown < trialsThisRow) {
-          setTrialIdx(nextShown)
-          setCorrectCount(nextCorrect)
-          setTimeLeft(TRIAL_TIMEOUT_SECONDS)
-          trialStartRef.current = performance.now()
-          return
+        const step = advanceGolovin(staircase, isCorrect)
+        if (step.rowClosed) {
+          const t = step.state.tallies[step.rowClosed.rowIdx]
+          const lm = LOGMAR_ROWS[step.rowClosed.rowIdx]
+          stepsRef.current.push({
+            logMar: lm,
+            decimal: logMarToDecimal(lm),
+            snellen: logMarToSnellen(lm),
+            shown: t?.shown ?? 0,
+            correct: t?.correct ?? 0,
+            passed: step.rowClosed.passed,
+            avgReactionMs: Math.round(reactionSumRef.current / Math.max(1, totalTrialsRef.current)),
+          })
         }
-
-        const rowPassed =
-          staircase.phase === 'descent' ? nextCorrect >= 1 : early === 'pass' || nextCorrect >= 3
-        const avgReactionMs = Math.round(reactionSumRef.current / Math.max(1, nextShown))
-        stepsRef.current.push({
-          logMar: currentLogMar,
-          decimal: logMarToDecimal(currentLogMar),
-          snellen: logMarToSnellen(currentLogMar),
-          shown: nextShown,
-          correct: nextCorrect,
-          passed: rowPassed,
-          avgReactionMs,
-        })
-
-        const step = advanceStaircase(staircase, rowPassed)
         if (step.finished) {
           completedRef.current = true
           playCue('done')
@@ -258,17 +246,13 @@ export function KioskVisionTestView({
           })
           return
         }
-
         setStaircase(step.state)
-        setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter, alphabet))
-        setTrialIdx(0)
-        setCorrectCount(0)
-        reactionSumRef.current = 0
+        setCurrentLetter(generateRowLetters(1, currentLetter, alphabet)[0])
         setTimeLeft(TRIAL_TIMEOUT_SECONDS)
         trialStartRef.current = performance.now()
       }, 780)
     },
-    [alphabet, correctCount, currentLetter, currentLogMar, eye, isRu, onComplete, staircase, trialIdx, trialsThisRow],
+    [alphabet, currentLetter, eye, isRu, onComplete, staircase],
   )
 
   const handleVoiceCommand = useCallback(
@@ -298,7 +282,10 @@ export function KioskVisionTestView({
     alphabet,
     sessionId,
     expectedLabel: currentLetter,
-    enabled: !paused && !completedRef.current && micRetryKey >= 0,
+    // Mikrofon test oxirigacha ochiq turadi; pauzada faqat javob qabul qilinmaydi
+    enabled: !completedRef.current,
+    listening: !paused,
+    retryKey: micRetryKey,
     onCommand: handleVoiceCommand,
   })
 
@@ -362,6 +349,23 @@ export function KioskVisionTestView({
             {isRu ? 'Пауза' : 'Test to‘xtatildi'}
           </span>
           {eyeGuardWarningText(eyeGuardWarning, eye, isRu)}
+        </div>
+      )}
+      {isEyeDebugEnabled() && (
+        <div className="mb-1 rounded-lg bg-slate-900 px-3 py-1 font-mono text-[11px] text-slate-100">
+          holat {eyeGuard.reading.status} • mikrofon {voice.state}
+          {eyeGuard.reading.debug &&
+            (['left', 'right'] as const).map((side) => {
+              const d = eyeGuard.reading.debug!
+              const L = side === 'left'
+              return (
+                <span key={side} className="ml-3">
+                  {L ? 'CHAP' : 'O‘NG'} blink {(L ? d.leftBlink : d.rightBlink).toFixed(2)} std{' '}
+                  {(L ? d.leftStd : d.rightStd).toFixed(0)} yorug‘ {((L ? d.leftMean : d.rightMean) ?? 0).toFixed(0)} kontr{' '}
+                  {((L ? d.leftContrast : d.rightContrast) ?? 0).toFixed(2)}
+                </span>
+              )
+            })}
         </div>
       )}
       {cameraGuardOff && (
@@ -451,7 +455,7 @@ export function KioskVisionTestView({
         )}
         <AnimatePresence mode="wait">
           <motion.div
-            key={`${rowIdx}-${trialIdx}`}
+            key={`${rowIdx}-${staircase.totalShown}`}
             initial={{ opacity: 0.25, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0.2, scale: 0.96 }}

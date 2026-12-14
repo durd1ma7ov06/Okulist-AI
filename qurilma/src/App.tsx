@@ -15,6 +15,8 @@ import {
   saveKioskTestResult,
 } from './lib/kioskApi'
 import { getSharedFaceLandmarker } from './lib/faceEyeGuard'
+import { KIOSK_ACTIVITY_EVENT } from './lib/activity'
+import { releaseCameraStream, releaseMicStream } from './lib/media'
 import type {
   ColorTestResultPayload,
   EyeTestResultPayload,
@@ -132,13 +134,28 @@ export default function App() {
       }, 120_000)
     }
     bump()
-    const events = ['pointerdown', 'keydown', 'touchstart'] as const
+    // Ovozli javob va xodim tugmasi ham faollik (KIOSK_ACTIVITY_EVENT): harf testida bemor ekranga tegmaydi
+    const events = ['pointerdown', 'keydown', 'touchstart', KIOSK_ACTIVITY_EVENT] as const
     events.forEach((ev) => window.addEventListener(ev, bump, { passive: true }))
     return () => {
       if (idleTimer !== null) window.clearTimeout(idleTimer)
       events.forEach((ev) => window.removeEventListener(ev, bump))
     }
   }, [step])
+
+  // Kamera faqat tayyorgarlik va harf testida, mikrofon faqat harf testlari oralig'ida kerak.
+  // Ular ekranlar orasida ochiq turadi (qayta ochish iPad'da sekin va ishonchsiz), shu yerda yopiladi.
+  useEffect(() => {
+    const cameraSteps: KioskStep[] = ['prep_od', 'va_od', 'prep_os', 'va_os']
+    const micSteps: KioskStep[] = ['va_od', 'prep_os', 'va_os']
+    if (!cameraSteps.includes(step)) releaseCameraStream()
+    if (!micSteps.includes(step)) releaseMicStream()
+  }, [step])
+
+  useEffect(() => () => {
+    releaseCameraStream()
+    releaseMicStream()
+  }, [])
 
   const resetForNextPatient = useCallback(() => {
     setStep('idle')

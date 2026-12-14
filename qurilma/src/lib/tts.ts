@@ -14,7 +14,9 @@ let sharedAudioCtx: AudioContext | null = null
 let activeHtmlAudio: HTMLAudioElement | null = null
 let speakingUntilTs = 0
 
-function getAudioContext(): AudioContext | null {
+/** Ilova bo'ylab yagona AudioContext: tugma bosilganda (unlockKioskAudio) uyg'otiladi,
+ * mikrofon tahlili ham shundan foydalanadi — yangi kontekst iPad'da teginishsiz "uxlab" qolardi. */
+export function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null
   const AudioCtx =
     window.AudioContext ||

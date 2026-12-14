@@ -2,6 +2,7 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, Eye, Glasses, LogOut, Ruler, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
+import { isEyeDebugEnabled } from '../lib/faceEyeGuard'
 import { playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import type { EyeCode, LangCode, LetterAlphabet } from '../types'
 import { BrandMark } from './BrandMark'
@@ -383,8 +384,8 @@ export function KioskPrepView({
                   </span>
                 </div>
               )}
-              {import.meta.env.DEV && reading.debug && (
-                // Faqat lokal ishlab chiqishda: ko'z aniqlashni sozlash uchun xom ko'rsatkichlar
+              {isEyeDebugEnabled() && reading.debug && (
+                // Sozlash rejimi (?debug=1): ko'z aniqlashning xom ko'rsatkichlari
                 <div className="font-mono text-[11px] leading-snug text-slate-500">
                   {(['left', 'right'] as const).map((side) => {
                     const d = reading.debug!
@@ -392,10 +393,11 @@ export function KioskPrepView({
                     const ear = side === 'left' ? d.leftEar : d.rightEar
                     const std = side === 'left' ? d.leftStd : d.rightStd
                     const mean = side === 'left' ? d.leftMean : d.rightMean
+                    const contrast = side === 'left' ? d.leftContrast : d.rightContrast
                     return (
                       <div key={side}>
                         {side === 'left' ? 'CHAP' : 'O‘NG'} blink {blink.toFixed(2)} ear {ear.toFixed(3)} std{' '}
-                        {std.toFixed(1)} yorug‘ {(mean ?? 0).toFixed(0)}
+                        {std.toFixed(1)} yorug‘ {(mean ?? 0).toFixed(0)} kontrast {(contrast ?? 0).toFixed(2)}
                       </div>
                     )
                   })}
