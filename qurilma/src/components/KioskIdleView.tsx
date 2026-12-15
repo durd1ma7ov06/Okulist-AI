@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Building2, Eye, Mic, Palette, Play, QrCode, ShieldCheck, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react'
+import { Building2, ScanEye, Eye, Mic, Palette, Play, ShieldCheck, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { playKioskPrompt, unlockKioskAudio } from '../lib/tts'
 import type { LangCode } from '../types'
@@ -198,8 +198,8 @@ export function KioskIdleView({
 
           <p className="mt-4 max-w-xl text-lg leading-relaxed text-[var(--muted)]">
             {isRu
-              ? 'Пройдите голосовой тест букв и цветовой тест, посмотрите результат на экране и сохраните PDF-отчёт в Telegram по QR-коду.'
-              : 'Harf va rang testlaridan o‘ting, yakunda natijangizni ekranda ko‘ring va QR kod orqali Telegram botda PDF hisobotni oling.'}
+              ? 'Пройдите проверку зрения, цветовой тест и сканирование глаз, посмотрите результат на экране и сохраните PDF-отчёт в Telegram по QR-коду.'
+              : 'Ko‘rish va rang testlaridan o‘ting, ko‘zlaringizni skanerlang, yakunda natijangizni ekranda ko‘ring va QR kod orqali Telegram botda PDF hisobotni oling.'}
           </p>
 
           {apiOnline === false && (
@@ -281,14 +281,14 @@ export function KioskIdleView({
 
           <div className="kiosk-card flex items-center gap-4 rounded-2xl p-4.5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#DDF4F0] text-[#008F87]">
-              <QrCode size={22} />
+              <ScanEye size={22} />
             </div>
             <div>
               <div className="font-display text-base font-bold text-[#14243A]">
-                {isRu ? '3. Результат + QR-код в одном окне' : '3. Bitta ekranda natija va QR'}
+                {isRu ? '3. Сканирование глаз' : '3. Ko‘z skaneri'}
               </div>
               <div className="text-sm text-[var(--muted)]">
-                {isRu ? 'Сканируйте и сохраните PDF в боте' : 'Telegram botda PDFni yuklab oling'}
+                {isRu ? 'Затем общий итог и QR-код' : 'So‘ng umumiy xulosa va QR kod'}
               </div>
             </div>
           </div>

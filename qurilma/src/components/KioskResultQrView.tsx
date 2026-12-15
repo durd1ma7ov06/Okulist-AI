@@ -1,3 +1,4 @@
+import { combinedStatus, type ScanSummary } from '../lib/scanSummary'
 import { motion } from 'framer-motion'
 import {
   Check,
@@ -19,6 +20,7 @@ import { RingSvg } from './OptotypeSvg'
 
 interface KioskResultQrViewProps {
   lang: LangCode
+  scan: ScanSummary | null
   result: KioskFinishResponse
   letterSkipped: boolean
   /** Ko'rish testi harflar yoki Landolt halqalari bilan o'tkazildi (sarlavha va belgi shunga mos) */
@@ -45,6 +47,7 @@ function getHeadline(level: SeverityLevel, lang: LangCode): string {
 export function KioskResultQrView({
   lang,
   result,
+  scan,
   letterSkipped,
   ringsMode = false,
   voiceEnabled,
@@ -61,7 +64,8 @@ export function KioskResultQrView({
   const os = result.eye_metrics?.OS
   const colorRes = result.eye_metrics?.color
 
-  const headline = getHeadline(result.overall, lang)
+  const status = combinedStatus(result.overall, scan)
+  const headline = getHeadline(status, lang)
 
   useEffect(() => {
     playKioskPrompt('result_qr', lang, voiceEnabled)
@@ -171,7 +175,7 @@ export function KioskResultQrView({
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-[#DDF4F0] px-4 py-1.5 text-sm font-bold text-[#14243A]">
               <ClipboardCheck size={16} className="text-[#008F87]" />
-              <span>{isRu ? 'Предварительное заключение скрининга' : 'Dastlabki skrining xulosasi'}</span>
+              <span>{isRu ? 'Общий итог скрининга' : 'Umumiy skrining xulosasi'}</span>
             </div>
 
             {/* Headline Card Row */}
@@ -183,11 +187,16 @@ export function KioskResultQrView({
                 <h2 className="font-display text-3xl font-extrabold leading-tight text-[#14243A] sm:text-4xl">
                   {headline}
                 </h2>
-                <p className="mt-1.5 text-base text-[var(--muted)]">{result.summary_text}</p>
+                <p className="mt-1.5 text-base text-[var(--muted)]">{isRu ? 'Зрение и цвет' : 'Ko‘rish va rang'} — {result.summary_text}</p>
               </div>
             </div>
 
-            {/* 2 Clean Test Rows matching Mockup 03 */}
+            <section className="mt-5 rounded-2xl border border-[var(--border)] bg-slate-50 p-4">
+              <h3 className="text-lg font-bold">{isRu ? 'Сканирование глаз' : 'Ko‘z skaneri'}</h3>
+              <p className="mt-1">{scan?.text ?? (isRu ? 'Пропущено. Глаза по фото не оценены.' : 'O‘tkazib yuborildi. Ko‘z surati baholanmadi.')}</p>
+              {scan?.advice && <p className="mt-1 font-bold">{scan.advice}</p>}
+              <p className="mt-2 text-sm text-[var(--muted)]">{isRu ? 'Это не диагноз. Скан доступен только на экране. PDF содержит тесты зрения и цвета.' : 'Bu tashxis emas. Skaner natijasi faqat ekranda. PDFda ko‘rish va rang testlari beriladi.'}</p>
+            </section>
             <div className="mt-6 space-y-3">
               <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-white px-4 py-3.5 shadow-xs">
                 <div className="flex items-center gap-3.5">
@@ -245,7 +254,7 @@ export function KioskResultQrView({
             </div>
           </div>
 
-          {result.ai_explanation && (
+          {status === result.overall && result.ai_explanation && (
             <div className="mt-4 rounded-2xl border border-[#008F87]/25 bg-[#F2FBF9] px-4 py-3 text-xs leading-relaxed text-[#14243A]">
               <div className="mb-1 font-display font-extrabold text-[#008F87]">
                 {ringsMode
