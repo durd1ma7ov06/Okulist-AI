@@ -77,8 +77,22 @@ export function KioskIntakeView({ lang, onBack, onSubmit }: KioskIntakeViewProps
     onSubmit({ patientName: name.trim() })
   }
 
+  // Ismsiz: klaviaturada ism terish ~15–20 s oladi. Natija baribir QR orqali Telegram'ga boradi.
+  const handleSkipName = () => {
+    unlockKioskAudio()
+    if (!consentChecked) {
+      setErrorMsg(
+        isRu
+          ? 'Пожалуйста, подтвердите согласие на сохранение результата.'
+          : 'Iltimos, skrining natijasini saqlashga rozilik belgisini qo‘ying.',
+      )
+      return
+    }
+    onSubmit({ patientName: '' })
+  }
+
   return (
-    <div className="relative z-10 mx-auto flex h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
+    <div className="relative z-10 mx-auto flex min-h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
       {/* Header matching Mockup 01 */}
       <header className="flex items-center justify-between border-b border-[var(--border)] pb-3.5">
         <div className="flex items-center gap-3">
@@ -239,6 +253,13 @@ export function KioskIntakeView({ lang, onBack, onSubmit }: KioskIntakeViewProps
               {isRu ? 'Продолжить' : 'Davom etish'}
             </button>
           </div>
+          <button
+            type="button"
+            onClick={handleSkipName}
+            className="mx-auto mt-1 min-h-[44px] rounded-xl px-5 text-sm font-bold text-[var(--muted)] underline-offset-4 hover:text-[#14243A] hover:underline"
+          >
+            {isRu ? 'Продолжить без имени' : 'Ismsiz davom etish'}
+          </button>
         </div>
       </motion.div>
 

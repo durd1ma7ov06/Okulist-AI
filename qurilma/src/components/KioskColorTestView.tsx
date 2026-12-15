@@ -216,7 +216,7 @@ export function KioskColorTestView({
   )
 
   return (
-    <div className="relative z-10 flex min-h-full w-full flex-col justify-between overflow-y-auto bg-white px-6 py-4 text-[#14243A] sm:px-10">
+    <div className="relative z-10 flex min-h-full w-full flex-col justify-between bg-white px-6 py-4 text-[#14243A] sm:px-10">
       {/* Header (NO microphone anywhere on Color Test per K4 rules!) */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
         <div className="flex items-center gap-3">

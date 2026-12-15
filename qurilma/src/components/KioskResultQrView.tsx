@@ -10,7 +10,7 @@ import {
   Volume2,
 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { pollKioskClaimStatus } from '../lib/kioskApi'
 import { playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import type { KioskFinishResponse, LangCode, SeverityLevel } from '../types'
@@ -54,7 +54,8 @@ export function KioskResultQrView({
   const [claimed, setClaimed] = useState(false)
   const [claimAccepted, setClaimAccepted] = useState(false)
   const [showCodePanel, setShowCodePanel] = useState(false)
-  const [countdown, setCountdown] = useState(90)
+  // Telegram kodi 5 daqiqa amal qiladi: yangi telefonda Telegram'ni ochib, PIN kiritishga vaqt yetsin
+  const [countdown, setCountdown] = useState(150)
 
   const od = result.eye_metrics?.OD
   const os = result.eye_metrics?.OS
@@ -85,9 +86,21 @@ export function KioskResultQrView({
     return () => clearInterval(poller)
   }, [claimed, result.claim.token])
 
+  // Ekranga tegilsa — kamida 60 s qoladi (bemor QR/PIN bilan ovora)
+  useEffect(() => {
+    const bump = () => setCountdown((c) => Math.max(c, 60))
+    window.addEventListener('pointerdown', bump, { passive: true })
+    return () => window.removeEventListener('pointerdown', bump)
+  }, [])
+
+  // Botda tasdiqlangach PDF yetib kelguncha taymer to'xtaydi
+  const holdRef = useRef(false)
+  holdRef.current = claimAccepted && !claimed
+
   // Privacy auto-clear timer
   useEffect(() => {
     const timer = window.setInterval(() => {
+      if (holdRef.current) return
       setCountdown((prev) => {
         if (prev <= 1) {
           window.setTimeout(onNextPatient, 0)
@@ -120,7 +133,7 @@ export function KioskResultQrView({
           : 'Kuzatuv tavsiya etiladi'
 
   return (
-    <div className="relative z-10 mx-auto flex min-h-full max-w-6xl flex-col justify-between overflow-y-auto px-6 py-4 sm:px-10 sm:py-6">
+    <div className="relative z-10 mx-auto flex min-h-full max-w-6xl flex-col justify-between px-6 py-4 sm:px-10 sm:py-6">
       {/* Header matching 03_natija_va_qr_bitta_ekranda.png */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-3.5">
         <div className="flex items-center gap-3.5">
@@ -355,7 +368,7 @@ export function KioskResultQrView({
       </main>
 
       {/* Bottom Footer matching 03_natija_va_qr_bitta_ekranda.png */}
-      <footer className="flex flex-wrap items-center justify-center gap-4 pt-1">
+      <footer className="sticky bottom-0 z-20 flex flex-wrap items-center justify-center gap-4 bg-white/90 py-2 backdrop-blur">
         <button
           type="button"
           onClick={onNextPatient}

@@ -323,7 +323,7 @@ export default function App() {
   const isStimulusScreen = step === 'va_od' || step === 'va_os' || step === 'color'
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden select-none">
+    <div className="relative h-[100dvh] w-screen overflow-hidden select-none">
       {!isStimulusScreen && (
         <div className="kiosk-backdrop" aria-hidden="true">
           <div className="kiosk-wave-tr" />
@@ -333,7 +333,7 @@ export default function App() {
 
       <AnimatePresence mode="wait">
         {step === 'idle' && (
-          <motion.div key="idle" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="idle" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskIdleView
               lang={lang}
               clinicName={config.clinic_name}
@@ -353,7 +353,7 @@ export default function App() {
         )}
 
         {step === 'method' && (
-          <motion.div key="method" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="method" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskMethodView
               lang={lang}
               voiceEnabled={voiceEnabled}
@@ -371,7 +371,7 @@ export default function App() {
         )}
 
         {step === 'intake' && (
-          <motion.div key="intake" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="intake" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskIntakeView
               lang={lang}
               onBack={() => setStep('method')}
@@ -381,7 +381,7 @@ export default function App() {
         )}
 
         {step === 'prep_od' && (
-          <motion.div key="prep_od" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="prep_od" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskPrepView
               lang={lang}
               eye="OD"
@@ -413,7 +413,7 @@ export default function App() {
         )}
 
         {step === 'va_od' && (
-          <motion.div key="va_od" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="va_od" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskVisionTestView
               lang={lang}
               eye="OD"
@@ -434,7 +434,7 @@ export default function App() {
         )}
 
         {step === 'prep_os' && (
-          <motion.div key="prep_os" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="prep_os" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskPrepView
               lang={lang}
               eye="OS"
@@ -449,7 +449,7 @@ export default function App() {
         )}
 
         {step === 'va_os' && (
-          <motion.div key="va_os" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="va_os" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskVisionTestView
               lang={lang}
               eye="OS"
@@ -470,7 +470,7 @@ export default function App() {
         )}
 
         {step === 'color' && (
-          <motion.div key="color" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="color" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskColorTestView
               lang={lang}
               voiceEnabled={voiceEnabled}
@@ -527,7 +527,7 @@ export default function App() {
         )}
 
         {step === 'result_qr' && finalResult && (
-          <motion.div key="result_qr" className="h-full" exit={{ opacity: 0 }}>
+          <motion.div key="result_qr" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskResultQrView
               lang={lang}
               result={finalResult}
