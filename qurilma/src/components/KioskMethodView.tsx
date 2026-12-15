@@ -22,8 +22,8 @@ interface KioskMethodViewProps {
  */
 export function methodPrompt(lang: LangCode): string {
   return lang === 'ru'
-    ? 'Если знаете буквы, нажмите левую карточку. Если букв не знаете, нажмите среднюю: будете называть, куда открыто кольцо.'
-    : "Harflarni bilsangiz, chapdagi kartani bosing. Harflarni bilmasangiz, o'rtadagisini bosing: halqaning ochiq tomonini aytasiz."
+    ? 'Если знаете буквы, нажмите левую карточку. Если букв не знаете, нажмите среднюю: будете называть, куда открыто кольцо. Если трудно говорить, нажмите правую: будете показывать рукой.'
+    : "Harflarni bilsangiz, chapdagi kartani bosing. Harflarni bilmasangiz, o'rtadagisini bosing: halqaning ochiq tomonini aytasiz. Gapirish qiyin bo'lsa, o'ngdagisini bosing: qo'lingiz bilan ko'rsatasiz."
 }
 
 export function KioskMethodView({

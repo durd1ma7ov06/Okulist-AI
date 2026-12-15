@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { KioskAdminModal } from './components/KioskAdminModal'
 import { KioskColorTestView } from './components/KioskColorTestView'
 import { KioskIdleView } from './components/KioskIdleView'
+import { KioskGesturePracticeView } from './components/KioskGesturePracticeView'
 import { KioskIntakeView } from './components/KioskIntakeView'
 import { KioskMethodView } from './components/KioskMethodView'
 import { KioskPrepView } from './components/KioskPrepView'
@@ -16,6 +17,7 @@ import {
   saveKioskTestResult,
 } from './lib/kioskApi'
 import { getSharedFaceLandmarker } from './lib/faceEyeGuard'
+import { getSharedHandLandmarker } from './lib/handLandmarker'
 import { KIOSK_ACTIVITY_EVENT } from './lib/activity'
 import { releaseCameraStream, releaseMicStream } from './lib/media'
 import type {
@@ -33,6 +35,7 @@ type KioskStep =
   | 'method'
   | 'intake'
   | 'prep_od'
+  | 'practice'
   | 'va_od'
   | 'prep_os'
   | 'va_os'
@@ -68,6 +71,7 @@ export default function App() {
   // Tekshirish usuli: harflar (ovoz) yoki Landolt halqalari. Harf rejimi avvalgidek ishlaydi.
   const [testMethod, setTestMethod] = useState<TestMethod>('letters')
   const ringsMode = testMethod !== 'letters'
+  const gestureMode = testMethod === 'rings_gesture'
   const [emergencyFlags, setEmergencyFlags] = useState<string[]>([])
   const [lightingOk, setLightingOk] = useState(true)
 
@@ -153,7 +157,7 @@ export default function App() {
   // Kamera faqat tayyorgarlik va harf testida, mikrofon faqat harf testlari oralig'ida kerak.
   // Ular ekranlar orasida ochiq turadi (qayta ochish iPad'da sekin va ishonchsiz), shu yerda yopiladi.
   useEffect(() => {
-    const cameraSteps: KioskStep[] = ['prep_od', 'va_od', 'prep_os', 'va_os']
+    const cameraSteps: KioskStep[] = ['prep_od', 'practice', 'va_od', 'prep_os', 'va_os']
     const micSteps: KioskStep[] = ['va_od', 'prep_os', 'va_os']
     if (!cameraSteps.includes(step)) releaseCameraStream()
     if (!micSteps.includes(step)) releaseMicStream()
@@ -216,7 +220,8 @@ export default function App() {
         setSessionId(sess.session_id)
         setApiOnline(true)
       }
-      setStep('va_od')
+      // Qo'l ishorasi: birinchi test oldidan mashq (natijaga qo'shilmaydi)
+      setStep(gestureMode ? 'practice' : 'va_od')
     } catch (err) {
       setApiOnline(false)
       setStartError(err instanceof Error ? err.message : 'Serverga ulanib bo‘lmadi. Qayta urinib ko‘ring.')
@@ -353,9 +358,11 @@ export default function App() {
               lang={lang}
               voiceEnabled={voiceEnabled}
               selected={testMethod}
-              gestureAvailable={false}
+              gestureAvailable
               onBack={resetForNextPatient}
               onSelect={(m) => {
+                // Qo'l modeli (~8 MB) ism kiritilayotganda oldindan yuklanadi: mashq kutib qolmaydi
+                if (m === 'rings_gesture') getSharedHandLandmarker().catch(() => undefined)
                 setTestMethod(m)
                 setStep('intake')
               }}
@@ -393,12 +400,25 @@ export default function App() {
           </motion.div>
         )}
 
+        {step === 'practice' && (
+          <motion.div key="practice" className="h-full" exit={{ opacity: 0 }}>
+            <KioskGesturePracticeView
+              lang={lang}
+              voiceEnabled={voiceEnabled}
+              onBack={() => setStep('prep_od')}
+              onExit={resetForNextPatient}
+              onDone={() => setStep('va_od')}
+            />
+          </motion.div>
+        )}
+
         {step === 'va_od' && (
           <motion.div key="va_od" className="h-full" exit={{ opacity: 0 }}>
             <KioskVisionTestView
               lang={lang}
               eye="OD"
               method={ringsMode ? 'rings' : 'letters'}
+              response={gestureMode ? 'gesture' : 'voice'}
               alphabet={alphabet}
               stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Правый глаз' : '3-qadam / 4 • O‘ng ko‘z (OD)'}
               pxPerMm={config.px_per_mm}
@@ -434,6 +454,7 @@ export default function App() {
               lang={lang}
               eye="OS"
               method={ringsMode ? 'rings' : 'letters'}
+              response={gestureMode ? 'gesture' : 'voice'}
               alphabet={alphabet}
               stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Левый глаз' : '3-qadam / 4 • Chap ko‘z (OS)'}
               pxPerMm={config.px_per_mm}

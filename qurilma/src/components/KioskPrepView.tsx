@@ -57,7 +57,12 @@ const RING_DEMO: Array<{ dir: RingDirection; uz: string; ru: string }> = [
   { dir: 'right', uz: 'O‘ng', ru: 'Вправо' },
 ]
 
-function ringPrepPrompt(isOD: boolean, lang: LangCode): string {
+function ringPrepPrompt(isOD: boolean, lang: LangCode, gesture = false): string {
+  if (gesture) {
+    return lang === 'ru'
+      ? `Встаньте у отметки на полу и прикройте ладонью ${isOD ? 'левый' : 'правый'} глаз. Другой рукой показывайте пальцем, куда открыто кольцо. Держите руку на уровне плеча, сбоку от лица.`
+      : `Poldagi belgida turing va ${isOD ? 'chap' : "o'ng"} ko'zingizni kaftingiz bilan yoping. Ikkinchi qo'lingiz bilan halqaning ochiq tomonini barmoq bilan ko'rsatasiz. Qo'lingizni yelka balandligida, yuzning yonida ushlang.`
+  }
   if (lang === 'ru') {
     return `Встаньте у отметки на полу и прикройте ладонью ${isOD ? 'левый' : 'правый'} глаз. На экране будет кольцо — говорите, куда оно открыто: вверх, вниз, влево или вправо. Когда будете готовы, нажмите «Начать тест».`
   }
@@ -80,6 +85,7 @@ export function KioskPrepView({
   method = 'letters',
 }: KioskPrepViewProps) {
   const ringsMode = method !== 'letters'
+  const gestureMode = method === 'rings_gesture'
   const isRu = lang === 'ru'
   const isOD = eye === 'OD'
   const promptKey = isOD ? 'prep_od' : 'prep_os'
@@ -106,10 +112,10 @@ export function KioskPrepView({
 
   useEffect(() => {
     // Halqa rejimi: oldindan yozilgan (harf testi uchun) mp3 o'rniga halqaga mos yo'riqnoma
-    if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang), lang, voiceEnabled)
+    if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang, gestureMode), lang, voiceEnabled)
     else playKioskPrompt(promptKey, lang, voiceEnabled)
     return () => stopKioskSpeech()
-  }, [isOD, lang, promptKey, ringsMode, voiceEnabled])
+  }, [gestureMode, isOD, lang, promptKey, ringsMode, voiceEnabled])
 
   const toggleFlag = (id: string) => {
     setFlags((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -463,7 +469,7 @@ export function KioskPrepView({
               type="button"
               onClick={() => {
                 unlockKioskAudio()
-                if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang), lang, true)
+                if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang, gestureMode), lang, true)
                 else playKioskPrompt(promptKey, lang, true)
               }}
               className="inline-flex min-h-[64px] items-center gap-2 rounded-2xl border border-[var(--border)] bg-white px-5 text-sm font-bold text-[#008F87]"
@@ -479,7 +485,9 @@ export function KioskPrepView({
             // Halqa namunasi o'ng ustunda: chap ustun to'lib, "Testni boshlash" ekrandan chiqib ketmasin
             <div className="w-full max-w-[270px] rounded-2xl border border-[var(--border)] bg-[#F7FAF9] p-3">
               <div className="text-center text-sm font-bold leading-snug text-[#14243A]">
-                {isRu ? 'Скажите, куда открыто кольцо:' : 'Halqaning ochiq tomonini ayting:'}
+                {gestureMode
+                  ? isRu ? 'Покажите пальцем, куда открыто кольцо:' : 'Halqaning ochiq tomonini barmoq bilan ko‘rsating:'
+                  : isRu ? 'Скажите, куда открыто кольцо:' : 'Halqaning ochiq tomonini ayting:'}
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {RING_DEMO.map(({ dir, uz, ru }) => (
@@ -490,7 +498,9 @@ export function KioskPrepView({
                 ))}
               </div>
               <div className="mt-2 text-center text-xs font-semibold text-[var(--muted)]">
-                {isRu ? 'Не видно — «Не вижу».' : 'Ko‘rinmasa — «Ko‘rinmayapti».'}
+                {gestureMode
+                  ? isRu ? 'Не видно — вытяните открытую ладонь вперёд ✋' : 'Ko‘rinmasa — ochiq kaftni oldinga cho‘zing ✋'
+                  : isRu ? 'Не видно — «Не вижу».' : 'Ko‘rinmasa — «Ko‘rinmayapti».'}
               </div>
             </div>
           )}
