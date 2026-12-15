@@ -2,6 +2,7 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, Eye, Glasses, LogOut, Ruler, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
+import { distanceStatus } from '../lib/distanceGate'
 import { isEyeDebugEnabled } from '../lib/faceEyeGuard'
 import { playKioskPrompt, speakDynamicText, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import type { EyeCode, LangCode, LetterAlphabet, RingDirection, TestMethod } from '../types'
@@ -57,7 +58,12 @@ const RING_DEMO: Array<{ dir: RingDirection; uz: string; ru: string }> = [
   { dir: 'right', uz: 'O‘ng', ru: 'Вправо' },
 ]
 
-function ringPrepPrompt(isOD: boolean, lang: LangCode): string {
+function ringPrepPrompt(isOD: boolean, lang: LangCode, gesture = false): string {
+  if (gesture) {
+    return lang === 'ru'
+      ? `Встаньте у отметки на полу и прикройте ладонью ${isOD ? 'левый' : 'правый'} глаз. Другой рукой показывайте пальцем, куда открыто кольцо. Держите руку на уровне плеча, сбоку от лица.`
+      : `Poldagi belgida turing va ${isOD ? 'chap' : "o'ng"} ko'zingizni kaftingiz bilan yoping. Ikkinchi qo'lingiz bilan halqaning ochiq tomonini barmoq bilan ko'rsatasiz. Qo'lingizni yelka balandligida, yuzning yonida ushlang.`
+  }
   if (lang === 'ru') {
     return `Встаньте у отметки на полу и прикройте ладонью ${isOD ? 'левый' : 'правый'} глаз. На экране будет кольцо — говорите, куда оно открыто: вверх, вниз, влево или вправо. Когда будете готовы, нажмите «Начать тест».`
   }
@@ -80,6 +86,7 @@ export function KioskPrepView({
   method = 'letters',
 }: KioskPrepViewProps) {
   const ringsMode = method !== 'letters'
+  const gestureMode = method === 'rings_gesture'
   const isRu = lang === 'ru'
   const isOD = eye === 'OD'
   const promptKey = isOD ? 'prep_od' : 'prep_os'
@@ -99,6 +106,9 @@ export function KioskPrepView({
   }, [reading.status])
   const cameraGuardOff = reading.status === 'unavailable' || (reading.status === 'initializing' && camInitTimedOut)
   const brightnessOk = reading.brightnessOk
+  // Kamera masofani o'lchay olsa: 1.5 m ±25% dan tashqarida test boshlanmaydi
+  const distStatus = camActive ? distanceStatus(reading.distanceCm, distanceCm) : 'unknown'
+  const distanceBlocked = distStatus === 'too_close' || distStatus === 'too_far'
   const [usesGlasses, setUsesGlasses] = useState<boolean>(Boolean(initialUsesGlasses))
   const [alphabet, setAlphabet] = useState<LetterAlphabet>(initialAlphabet)
   const [flags, setFlags] = useState<string[]>([])
@@ -106,10 +116,10 @@ export function KioskPrepView({
 
   useEffect(() => {
     // Halqa rejimi: oldindan yozilgan (harf testi uchun) mp3 o'rniga halqaga mos yo'riqnoma
-    if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang), lang, voiceEnabled)
+    if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang, gestureMode), lang, voiceEnabled)
     else playKioskPrompt(promptKey, lang, voiceEnabled)
     return () => stopKioskSpeech()
-  }, [isOD, lang, promptKey, ringsMode, voiceEnabled])
+  }, [gestureMode, isOD, lang, promptKey, ringsMode, voiceEnabled])
 
   const toggleFlag = (id: string) => {
     setFlags((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -131,7 +141,7 @@ export function KioskPrepView({
 
   if (emergencyModal) {
     return (
-      <div className="relative z-10 mx-auto flex h-full max-w-3xl items-center justify-center px-6">
+      <div className="relative z-10 mx-auto flex min-h-full max-w-3xl items-center justify-center px-6">
         <div className="kiosk-card w-full rounded-3xl border-red-200 p-8 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-red-50 text-[#B42318]">
             <AlertTriangle size={34} />
@@ -172,7 +182,7 @@ export function KioskPrepView({
   }
 
   return (
-    <div className="relative z-10 mx-auto flex h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
+    <div className="relative z-10 mx-auto flex min-h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
       <header className="flex items-center justify-between border-b border-[var(--border)] pb-3.5">
         <div className="flex items-center gap-3">
           <BrandMark size={40} />
@@ -329,7 +339,7 @@ export function KioskPrepView({
                       key={rf.id}
                       type="button"
                       onClick={() => toggleFlag(rf.id)}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                      className={`min-h-[44px] rounded-xl border px-3.5 text-xs font-semibold ${
                         active ? 'border-red-400 bg-red-50 text-[#B42318]' : 'border-slate-200 bg-white text-[#14243A]'
                       }`}
                     >
@@ -439,14 +449,27 @@ export function KioskPrepView({
             </div>
           )}
 
+          {distanceBlocked && (
+            <div role="alert" className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-base font-extrabold text-amber-900">
+              {distStatus === 'too_close'
+                ? isRu
+                  ? `Слишком близко (${reading.distanceCm} см). Отойдите до ${distanceCm} см — к отметке на полу.`
+                  : `Juda yaqin (${reading.distanceCm} sm). ${distanceCm} sm ga — poldagi belgigacha orqaga yuring.`
+                : isRu
+                  ? `Слишком далеко (${reading.distanceCm} см). Подойдите до ${distanceCm} см — к отметке на полу.`
+                  : `Juda uzoq (${reading.distanceCm} sm). ${distanceCm} sm ga — poldagi belgigacha yaqinlashing.`}
+            </div>
+          )}
+
           {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-semibold text-[#B42318]">{error}</div>}
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="sticky bottom-0 z-20 -mx-3 flex flex-wrap items-center gap-3 rounded-2xl bg-white/95 px-3 py-2 backdrop-blur">
             <button
               type="button"
               onClick={startTest}
               disabled={
                 busy ||
+                distanceBlocked ||
                 (reading.status === 'initializing' && !camInitTimedOut) ||
                 reading.status === 'both_open' ||
                 reading.status === 'wrong_eye' ||
@@ -463,7 +486,7 @@ export function KioskPrepView({
               type="button"
               onClick={() => {
                 unlockKioskAudio()
-                if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang), lang, true)
+                if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang, gestureMode), lang, true)
                 else playKioskPrompt(promptKey, lang, true)
               }}
               className="inline-flex min-h-[64px] items-center gap-2 rounded-2xl border border-[var(--border)] bg-white px-5 text-sm font-bold text-[#008F87]"
@@ -479,7 +502,9 @@ export function KioskPrepView({
             // Halqa namunasi o'ng ustunda: chap ustun to'lib, "Testni boshlash" ekrandan chiqib ketmasin
             <div className="w-full max-w-[270px] rounded-2xl border border-[var(--border)] bg-[#F7FAF9] p-3">
               <div className="text-center text-sm font-bold leading-snug text-[#14243A]">
-                {isRu ? 'Скажите, куда открыто кольцо:' : 'Halqaning ochiq tomonini ayting:'}
+                {gestureMode
+                  ? isRu ? 'Покажите пальцем, куда открыто кольцо:' : 'Halqaning ochiq tomonini barmoq bilan ko‘rsating:'
+                  : isRu ? 'Скажите, куда открыто кольцо:' : 'Halqaning ochiq tomonini ayting:'}
               </div>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {RING_DEMO.map(({ dir, uz, ru }) => (
@@ -490,7 +515,9 @@ export function KioskPrepView({
                 ))}
               </div>
               <div className="mt-2 text-center text-xs font-semibold text-[var(--muted)]">
-                {isRu ? 'Не видно — «Не вижу».' : 'Ko‘rinmasa — «Ko‘rinmayapti».'}
+                {gestureMode
+                  ? isRu ? 'Не видно — вытяните открытую ладонь вперёд ✋' : 'Ko‘rinmasa — ochiq kaftni oldinga cho‘zing ✋'
+                  : isRu ? 'Не видно — «Не вижу».' : 'Ko‘rinmasa — «Ko‘rinmayapti».'}
               </div>
             </div>
           )}

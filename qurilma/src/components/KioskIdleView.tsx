@@ -79,7 +79,7 @@ export function KioskIdleView({
   }
 
   return (
-    <div className="relative z-10 mx-auto flex h-full max-w-6xl flex-col justify-between px-6 py-5 sm:px-10 sm:py-7">
+    <div className="relative z-10 mx-auto flex min-h-full max-w-6xl flex-col justify-between px-6 py-5 sm:px-10 sm:py-7">
       {/* Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
         <div
@@ -147,7 +147,7 @@ export function KioskIdleView({
               if (!voiceEnabled) playKioskPrompt('welcome', lang, true)
               onToggleVoice()
             }}
-            className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-white px-3.5 py-2 text-xs font-bold text-[var(--text)] transition hover:bg-slate-50"
+            className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[var(--border)] bg-white px-4 text-xs font-bold text-[var(--text)] transition hover:bg-slate-50"
           >
             {voiceEnabled ? <Volume2 size={15} className="text-[var(--primary)]" /> : <VolumeX size={15} />}
             <span>{voiceEnabled ? (isRu ? 'Голос' : 'Ovoz') : isRu ? 'Тихо' : 'Ovozsiz'}</span>
@@ -157,7 +157,7 @@ export function KioskIdleView({
             <button
               type="button"
               onClick={() => onChangeLang('uz-latn')}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+              className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
                 lang === 'uz-latn' ? 'bg-[var(--primary)] text-white' : 'text-[var(--muted)]'
               }`}
             >
@@ -166,7 +166,7 @@ export function KioskIdleView({
             <button
               type="button"
               onClick={() => onChangeLang('ru')}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+              className={`min-h-[38px] rounded-lg px-4 text-xs font-bold transition ${
                 lang === 'ru' ? 'bg-[var(--primary)] text-white' : 'text-[var(--muted)]'
               }`}
             >
@@ -309,7 +309,7 @@ export function KioskIdleView({
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="font-semibold text-[var(--muted)] hover:text-[#008F87]"
+            className="min-h-[44px] px-2 font-semibold text-[var(--muted)] hover:text-[#008F87]"
           >
             {isRu ? 'Настройки клиники (PIN)' : 'Klinika kalibrlash (PIN)'}
           </button>

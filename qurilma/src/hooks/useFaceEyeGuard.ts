@@ -32,6 +32,8 @@ export function useFaceEyeGuard({
     rightBlinkPct: 0,
   })
   const filterRef = useRef(createInitialFilterState())
+  /** Yuzning kamera kadridagi o'rni (video pikselida) — qo'l ishorasi qidiriladigan hudud shunga qarab kesiladi */
+  const faceRectPxRef = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
 
   useEffect(() => {
     filterRef.current = createInitialFilterState()
@@ -96,6 +98,14 @@ export function useFaceEyeGuard({
               { cropPx: crop.size, frameWidthPx: vw },
             )
             const face = filterRef.current.faceBox
+            faceRectPxRef.current = face
+              ? {
+                  x0: crop.x + face.x0 * crop.size,
+                  y0: crop.y + face.y0 * crop.size,
+                  x1: crop.x + face.x1 * crop.size,
+                  y1: crop.y + face.y1 * crop.size,
+                }
+              : null
             missCount = face ? 0 : missCount + 1
             crop = nextCropRegion(crop, face, vw, vh, missCount)
             setReading(next)
@@ -119,5 +129,5 @@ export function useFaceEyeGuard({
     }
   }, [enabled, intervalMs, requiredCoveredEye])
 
-  return { videoRef, reading, status: reading.status as EyeCoverGuardStatus }
+  return { videoRef, reading, status: reading.status as EyeCoverGuardStatus, faceRectPxRef }
 }

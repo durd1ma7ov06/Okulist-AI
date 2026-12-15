@@ -20,6 +20,8 @@ export interface EyeGuardReading {
   rightBlinkPct: number
   /** Sozlash uchun xom ko'rsatkichlar (faqat lokal rejimda ekranda ko'rsatiladi) */
   debug?: EyeClosureSignals
+  /** Shaxsiy kalibrlash tayyor (ochiq ko'z bazasi yig'ilgan) */
+  calibrated?: boolean
 }
 
 export interface EyeGuardFilterState {
@@ -171,6 +173,8 @@ export async function getSharedFaceLandmarker(): Promise<FaceLandmarker> {
         runningMode: 'VIDEO',
         numFaces: 1,
         outputFaceBlendshapes: true,
+        // Ko'z rasmi tahlili bosh burilishi/egilishini shu matritsadan oladi
+        outputFacialTransformationMatrixes: true,
         minFaceDetectionConfidence: 0.45,
         minFacePresenceConfidence: 0.45,
         minTrackingConfidence: 0.45,
@@ -301,7 +305,71 @@ export interface EyeClosureSignals {
  * Endi ko'z faqat ikkinchisidan aniq ko'proq yopiq bo'lsa (yoki kaft bilan to'silgan bo'lsa)
  * yopiq hisoblanadi.
  */
-export function classifyEyeClosure(s: EyeClosureSignals): { leftClosed: boolean; rightClosed: boolean } {
+/**
+ * Shaxsiy kalibrlash: odamning OCHIQ ko'zi qanday ko'rinishi (tadqiqot: personalized blink
+ * threshold, online "open-eye" klasteri). Ko'zi tor odamda ochiq ko'z ham blink ~0.3, EAR ~0.18
+ * bo'lishi mumkin — umumiy chegara uni "yarim yumuq" deb adashtiradi. Bazaviy qiymat ikkala ko'z
+ * ochiq va bir xil turgan kadrlardan yig'iladi va keyingi ekranlarga (o'ng → chap ko'z) o'tadi.
+ */
+export interface OpenEyeBaseline {
+  n: number
+  leftBlink: number
+  rightBlink: number
+  leftEar: number
+  rightEar: number
+}
+
+export const BASELINE_MIN_FRAMES = 8
+
+export function createBaseline(): OpenEyeBaseline {
+  return { n: 0, leftBlink: 0, rightBlink: 0, leftEar: 0, rightEar: 0 }
+}
+
+/** Kadr "ikkala ko'z ochiq" bo'lsa bazaga qo'shadi (dastlab o'rtacha, keyin sekin EMA). */
+export function updateBaseline(b: OpenEyeBaseline, s: EyeClosureSignals): boolean {
+  const bothOpen =
+    s.leftBlink < 0.5 &&
+    s.rightBlink < 0.5 &&
+    Math.abs(s.leftBlink - s.rightBlink) < 0.12 &&
+    Math.abs(s.leftEar - s.rightEar) < 0.05 &&
+    s.leftEar > 0.08 &&
+    s.rightEar > 0.08
+  if (!bothOpen) return false
+  // Dastlabki kadrlar teng og'irlikda, keyin 3% — sekin yangilanadi (yorug'lik o'zgarsa moslashadi)
+  const a = b.n < 20 ? 1 / (b.n + 1) : 0.03
+  b.leftBlink += (s.leftBlink - b.leftBlink) * a
+  b.rightBlink += (s.rightBlink - b.rightBlink) * a
+  b.leftEar += (s.leftEar - b.leftEar) * a
+  b.rightEar += (s.rightEar - b.rightEar) * a
+  b.n += 1
+  return true
+}
+
+/** Sahifa davomida umumiy: o'ng ko'z testidan chap ko'z ekraniga o'tganda kalibrlash yo'qolmaydi */
+export const sharedOpenEyeBaseline: OpenEyeBaseline = createBaseline()
+
+/**
+ * Bazaga nisbatan: blink — ochiq holatdan yopiqqa qancha yo'l bosilgan (0..1),
+ * EAR — ochiq ko'zdagi qiymatga nisbatan, umumiy 0.28 shkalasiga keltiriladi.
+ */
+function normalizeToBaseline(s: EyeClosureSignals, b: OpenEyeBaseline): EyeClosureSignals {
+  const nb = (v: number, base: number) => Math.max(0, Math.min(1, (v - base) / Math.max(0.2, 1 - base)))
+  const ne = (v: number, base: number) => (base > 0.05 ? (v / base) * 0.28 : v)
+  return {
+    ...s,
+    leftBlink: nb(s.leftBlink, b.leftBlink),
+    rightBlink: nb(s.rightBlink, b.rightBlink),
+    leftEar: ne(s.leftEar, b.leftEar),
+    rightEar: ne(s.rightEar, b.rightEar),
+  }
+}
+
+export function classifyEyeClosure(
+  raw: EyeClosureSignals,
+  baseline?: OpenEyeBaseline | null,
+): { leftClosed: boolean; rightClosed: boolean } {
+  // Bazaga keltirish faqat qovoq signallariga (blink/EAR) ta'sir qiladi; kaft belgisi (piksel) o'zgarmaydi
+  const s = baseline && baseline.n >= BASELINE_MIN_FRAMES ? normalizeToBaseline(raw, baseline) : raw
   const blinkDiff = s.leftBlink - s.rightBlink // + : chap ko'proq yopiq
   const earDiff = s.rightEar - s.leftEar // + : chap ko'proq yopiq
   // Kaft bilan to'silgan ko'z: atrofi bir xil rangli (teksturasi past), ochiq ko'z — teksturali
@@ -468,7 +536,9 @@ export function evaluateFaceFrame(
     leftContrast: leftStats.contrast,
     rightContrast: rightStats.contrast,
   }
-  const { leftClosed, rightClosed } = classifyEyeClosure(signals)
+  // Kalibrlash faqat kaft hech bir ko'zni yopmagan kadrlardan yig'iladi
+  if (!oneSideCovered) updateBaseline(sharedOpenEyeBaseline, signals)
+  const { leftClosed, rightClosed } = classifyEyeClosure(signals, sharedOpenEyeBaseline)
 
   // Distance estimation via IPD (~63 mm) and typical front-cam focal (~0.88 * frameWidth)
   const rawIpdNorm =
@@ -509,5 +579,6 @@ export function evaluateFaceFrame(
     leftBlinkPct: Math.round(leftBlink * 100),
     rightBlinkPct: Math.round(rightBlink * 100),
     debug: signals,
+    calibrated: sharedOpenEyeBaseline.n >= BASELINE_MIN_FRAMES,
   }
 }
