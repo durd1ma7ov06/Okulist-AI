@@ -1,24 +1,21 @@
-# Okulist AI Qurilma — Klinik iPad Kiosk Ilovasi (Server 2)
+# Okulist AI · Kiosk
 
-Ushbu loyiha shifoxona va klinikalardagi iPad stendiga mo‘ljallangan **mustaqil Kiosk web-ilovasi** bo‘lib, **Server 2** da joylashtiriladi va **Server 1** (`../sayt-va-bot/api` + `@okulistAI_bot`) bilan himoyalangan `X-Kiosk-Id` / `X-Kiosk-Key` headerlari orqali ishlaydi.
+Klinikadagi iPad uchun React ilovasi. [Barcha testlar va inklyuziv imkoniyatlar](../README.md#inklyuziv-imkoniyatlar) umumiy qo‘llanmada berilgan.
 
-## Afzalliklari
-- **To‘liq Kiosk qulflangan interfeysi**: yon menyu, chat, sozlamalar yo‘q — iPad landshaft ekranida bemor uchun faqat aniq bosqichlar.
-- **3 soniyada tezkor start**: ism ixtiyoriy (*«Ismsiz davom etish»*), ko‘zoynak va shoshilinch alomat filtri.
-- **Harf testi (100% ovozli)**: klinika stendidagi bemor ekranga tegmasdan ovoz orqali o‘qiydi (iPad Safari `audio/mp4` + Whisper STT bilan mos).
-- **Rang testi (faqat bosish)**: katta 2x2 tugmalar va *«Ko‘rinmayapti»*.
-- **2-ustunli Yakuniy Natija + QR Kod**: chapda OD/OS va Rang holati, o‘ngda Telegram botga bog‘langan skanerlanadigan QR kod (`https://t.me/okulistAI_bot?start=claim_...`) va qisqa kod (`/claim K-XXXXXX`). Telegramdan skaner qilinganda bemorga darhol **PDF hisobot** yuboriladi va iPad ekrani jonli tarzda tasdiqlaydi hamda keyingi bemor uchun avtomatik yangilanadi.
-- **Yashirin Klinika Admin paneli**: Bosh sahifadagi **Okulist AI** logotipini **5 soniya** bosib turib qurilma PINi kiritilsa, bank kartasi kalibrlash (`pxPerMm`), masofa (`60 sm` / `100 sm`), mikrofon tekshiruvi va kunlik statistika ochiladi.
+## Tekshiruv qanday o‘tadi?
 
-## Ishga tushirish (Lokal)
-1. `../sayt-va-bot/api` port `8001` da ishlab turganiga ishonch hosil qiling (Vite `/api` ni unga uzatadi).
-2. `.env` faylini `.env.example` asosida tekshiring (`VITE_KIOSK_ID=kiosk-01`; dev kaliti va `2026` PIN faqat lokalda ishlaydi, productionda API ularni rad etadi).
-3. Ishga tushiring:
-   ```bash
-   npm ci
-   npm run dev
-   ```
-   Brauzerda `http://localhost:5176` ni oching.
+1. Ism kiritish yoki ismsiz davom etish mumkin. Foydalanuvchi javob berish usulini tanlaydi.
+2. **Harflar** rejimida harf ovoz chiqarib o‘qiladi. **Halqalar** rejimida ochiq tomon ovoz yoki qo‘l ishorasi bilan ko‘rsatiladi. Ochiq kaft «ko‘rinmayapti» javobini bildiradi. Xodim javobni tugma yoki klaviaturadan ham kiritishi mumkin.
+3. Har bir ko‘z alohida tekshiriladi. Rang testida foydalanuvchi nuqtalar ichidagi raqamni yoki «Ko‘rmadim» tugmasini bosadi.
+4. Rang testidan so‘ng ko‘z skaneri ochiladi. Suratni qayta olish yoki skanerni o‘tkazib yuborish mumkin.
+5. Yakuniy ekranda test va skaner natijalari jamlanadi. QR-kod yoki `/claim K-XXXXXX` orqali [Telegram botdan](https://t.me/okulistAI_bot) ko‘rish o‘tkirligi va rang testi bo‘yicha PDF olinadi.
+
+## Mahalliy ishga tushirish
+
+1. [API](../sayt-va-bot/README.md) uchun `KIOSK_DEFAULT_DEVICE_KEY` va `KIOSK_DEFAULT_ADMIN_PIN` ni birinchi ishga tushirishdan oldin mahalliy sinov qiymatlari bilan to‘ldiring. API `8001` portida ishlashi kerak.
+2. Shu papkadagi `.env.example` asosida `.env` yarating. `VITE_KIOSK_ID` ro‘yxatdagi qurilmaga, `VITE_KIOSK_KEY` mahalliy API kalitiga mos bo‘lsin. `VITE_API_BASE_URL` ni bo‘sh qoldiring.
+3. Shu papkada `npm ci`, keyin `npm run dev` buyruqlarini bajaring. [Mahalliy kioskni oching](http://localhost:5176).
+4. Kalibrlash va mikrofonni tekshirish uchun bosh sahifada **Okulist AI** logotipini 5 soniya bosib turing va qurilma PIN kodini kiriting.
 
 ## Server 2 ga chiqarish
 

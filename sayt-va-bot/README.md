@@ -9,9 +9,11 @@
 
 ## Mahalliy ishga tushirish
 
+Har bir xizmat uchun alohida PowerShell oynasini `sayt-va-bot` papkasida oching. [Testlar va inklyuziv imkoniyatlar tavsifi](../README.md#testlar) umumiy qo‘llanmada berilgan.
+
 1. `.env.example` dan `.env` yarating (shu papkada). Mahalliy ish uchun kamida:
    `ENVIRONMENT=development`, `DATABASE_URL=sqlite+aiosqlite:///./kozim_dev.db`.
-   Production `.env` dagi bot tokenini lokalda ishlatmang — serverdagi bot bilan to‘qnashadi.
+   Kioskni ham sinasangiz, birinchi ishga tushirishdan oldin `KIOSK_DEFAULT_DEVICE_KEY` va `KIOSK_DEFAULT_ADMIN_PIN` ni mahalliy qiymatlar bilan to‘ldiring. [Kioskdagi sozlamalar](../qurilma/README.md) bilan mosligini tekshiring. Botni sinash uchun alohida test tokenidan foydalaning.
 2. API:
    ```powershell
    cd api; py -3.12 -m venv .venv; .venv\Scripts\pip install -r requirements.txt -r ..\bot\requirements.txt
@@ -21,13 +23,20 @@
    ```powershell
    cd web; npm ci; npm run dev
    ```
-4. Bot (faqat alohida test bot tokeni bilan): `cd bot; python -m app.main`.
+4. [Bot](bot/README.md) uchun API bilan birga o‘rnatilgan Python muhitidan foydalaning.
+   ```powershell
+   Set-Location bot
+   ..\api\.venv\Scripts\python.exe -m app.main
+   ```
 
 ## Tekshiruv
 
 ```powershell
-cd api; .venv\Scripts\python -m pytest -q
-cd web; npm test; npm run build
+Set-Location api
+.\.venv\Scripts\python.exe -m pytest -q
+Set-Location ..\web
+npm test
+npm run build
 ```
 
 ## Harf tanish (ovoz)
