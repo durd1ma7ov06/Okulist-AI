@@ -8,6 +8,7 @@ import {
   type EyeCoverGuardStatus,
   type EyeGuardReading,
 } from '../lib/faceEyeGuard'
+import { acquireCameraStream } from '../lib/media'
 
 interface UseFaceEyeGuardOptions {
   enabled: boolean
@@ -44,7 +45,6 @@ export function useFaceEyeGuard({
     }
 
     let cancelled = false
-    let stream: MediaStream | null = null
     let timerId: number | null = null
 
     // Tahlil yuz atrofidan kesilgan kvadratda bajariladi (1,5 m da ko'z butun kadrda 2–3 px edi)
@@ -59,22 +59,16 @@ export function useFaceEyeGuard({
     async function start() {
       // Kamera modeldan alohida, darhol yoqiladi: ruxsat so'rovi va ko'rinish kutib qolmaydi.
       // Ruxsat berilmasa yoki kamera band bo'lsa — darhol 'unavailable'.
+      // Kamera oqimi umumiy (lib/media): tayyorgarlik va test ekranlari orasida qayta ochilmaydi
       let media: MediaStream
       try {
-        media = await navigator.mediaDevices.getUserMedia({
-          // Yuqori sifat: uzoqdan ham ko'z ajralib ko'rinsin (kesish shu kadrdan olinadi)
-          video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
-        })
+        media = await acquireCameraStream()
       } catch (err) {
         console.warn('[faceEyeGuard] kamera ochilmadi:', err)
         if (!cancelled) setReading((prev) => ({ ...prev, status: 'unavailable' }))
         return
       }
-      if (cancelled) {
-        media.getTracks().forEach((t) => t.stop())
-        return
-      }
-      stream = media
+      if (cancelled) return
       if (videoRef.current) {
         videoRef.current.srcObject = media
         await videoRef.current.play().catch(() => undefined)
@@ -120,7 +114,8 @@ export function useFaceEyeGuard({
     return () => {
       cancelled = true
       if (timerId !== null) window.clearInterval(timerId)
-      if (stream) stream.getTracks().forEach((t) => t.stop())
+      // Oqim to'xtatilmaydi: keyingi ekran shu kamerani darhol ishlatadi (App.tsx yopadi)
+      if (videoRef.current) videoRef.current.srcObject = null
     }
   }, [enabled, intervalMs, requiredCoveredEye])
 

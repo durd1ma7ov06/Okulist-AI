@@ -1,4 +1,4 @@
-import type { OptotypeLetter } from '../types'
+import type { OptotypeLetter, RingDirection } from '../types'
 
 interface OptotypeSvgProps {
   letter: OptotypeLetter
@@ -36,6 +36,38 @@ export function OptotypeSvg({ letter, sizePx }: OptotypeSvgProps) {
       style={{ shapeRendering: 'geometricPrecision' }}
     >
       <path d={LETTER_PATHS[letter]} fill="#000000" fillRule="evenodd" />
+    </svg>
+  )
+}
+
+/**
+ * Landolt halqasi (Golovin–Sivtsev jadvalining o'ng qismi).
+ * 5×5 katakda: tashqi diametr 5, halqa qalinligi 1, ochiq joy kengligi 1 — ya'ni ochiq joy
+ * halqa diametrining 1/5 qismi. Shuning uchun o'lchami harf bilan bir xil hisoblanadi
+ * (1.0 qatorida ochiq joy 1 burchak daqiqasi). Ochiq joy asosiy holatda o'ngda, keyin buriladi.
+ */
+export const RING_PATH =
+  'M 4.949 2 A 2.5 2.5 0 1 0 4.949 3 L 3.914 3 A 1.5 1.5 0 1 1 3.914 2 Z'
+
+export const RING_ROTATION_DEG: Record<RingDirection, number> = {
+  right: 0,
+  down: 90,
+  left: 180,
+  up: 270,
+}
+
+export function RingSvg({ direction, sizePx }: { direction: RingDirection; sizePx: number }) {
+  const clamped = Math.max(5, sizePx)
+  return (
+    <svg
+      width={clamped}
+      height={clamped}
+      viewBox="0 0 5 5"
+      role="img"
+      aria-label={`Landolt ring ${direction}`}
+      style={{ shapeRendering: 'geometricPrecision' }}
+    >
+      <path d={RING_PATH} fill="#000000" transform={`rotate(${RING_ROTATION_DEG[direction]} 2.5 2.5)`} />
     </svg>
   )
 }

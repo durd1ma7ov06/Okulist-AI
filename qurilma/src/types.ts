@@ -1,6 +1,10 @@
 export type LangCode = 'uz-latn' | 'ru'
 export type EyeCode = 'OD' | 'OS'
 export type LetterAlphabet = 'sivtsev' | 'latin'
+/** Tekshirish usuli: harflar (ovoz), Landolt halqalari (ovoz), halqalar (qo'l ishorasi) */
+export type TestMethod = 'letters' | 'rings_voice' | 'rings_gesture'
+/** Landolt halqasining ochiq tomoni */
+export type RingDirection = 'up' | 'down' | 'left' | 'right'
 export type SivtsevLetter = 'Ш' | 'Б' | 'М' | 'Н' | 'К' | 'Ы'
 export type OptotypeLetter = 'A' | 'O' | 'U' | 'K' | 'L' | 'T' | 'Z' | 'R' | 'N' | 'D' | SivtsevLetter
 export type SeverityLevel = 'green' | 'yellow' | 'red' | 'emergency' | 'incomplete' | 'invalid'
@@ -35,7 +39,7 @@ export interface RowTrialRecord {
 
 export interface EyeTestResultPayload {
   eye: EyeCode
-  mode: 'letters'
+  mode: 'letters' | 'landolt'
   finalLogMar: number
   decimal: number
   snellen: string

@@ -116,6 +116,22 @@ export function createInitialFilterState(): EyeGuardFilterState {
   }
 }
 
+/**
+ * Ko'z aniqlash ko'rsatkichlarini ekranga chiqarish (iPad'da sozlash uchun).
+ * Yoqish: manzilga `?debug=1` qo'shib oching, o'chirish: `?debug=0`. Qurilmada eslab qolinadi.
+ */
+export function isEyeDebugEnabled(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    const q = new URLSearchParams(window.location.search).get('debug')
+    if (q === '1') localStorage.setItem('okulist_eye_debug', '1')
+    if (q === '0') localStorage.removeItem('okulist_eye_debug')
+    return import.meta.env.DEV || localStorage.getItem('okulist_eye_debug') === '1'
+  } catch {
+    return Boolean(import.meta.env.DEV)
+  }
+}
+
 let sharedLandmarkerPromise: Promise<FaceLandmarker> | null = null
 
 // .bin: Cloudflare bu kengaytmani standart keshlaydi (.task esa har safar Sidneydan yuklanardi)
@@ -198,7 +214,7 @@ function sampleRegionStats(
   cyNorm: number,
   w: number,
   h: number,
-): { mean: number; std: number } {
+): { mean: number; std: number; contrast: number } {
   const boxSize = Math.max(12, Math.round(w * 0.08))
   const x0 = Math.max(0, Math.min(w - boxSize, Math.round(cxNorm * w - boxSize / 2)))
   const y0 = Math.max(0, Math.min(h - boxSize, Math.round(cyNorm * h - boxSize / 2)))
@@ -206,14 +222,30 @@ function sampleRegionStats(
   let sum = 0
   let sumSq = 0
   const count = img.length / 4
+  const hist = new Uint32Array(256)
   for (let i = 0; i < img.length; i += 4) {
     const lum = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2]
     sum += lum
     sumSq += lum * lum
+    hist[Math.min(255, Math.round(lum))] += 1
   }
-  if (count <= 0) return { mean: 0, std: 0 }
+  if (count <= 0) return { mean: 0, std: 0, contrast: 0 }
   const mean = sum / count
-  return { mean, std: Math.sqrt(Math.max(0, sumSq / count - mean * mean)) }
+  // Qorong'i nuqtalar kontrasti: ochiq ko'zda qorachiq/kiprik medianadan ancha qora,
+  // kaftda esa hamma piksel bir xil teri rangida (yorug'lik qanday bo'lmasin).
+  const pct = (q: number) => {
+    const target = q * count
+    let acc = 0
+    for (let v = 0; v < 256; v++) {
+      acc += hist[v]
+      if (acc >= target) return v
+    }
+    return 255
+  }
+  const p10 = pct(0.1)
+  const median = pct(0.5)
+  const contrast = median > 0 ? (median - p10) / median : 0
+  return { mean, std: Math.sqrt(Math.max(0, sumSq / count - mean * mean)), contrast }
 }
 
 function applyHysteresis(
@@ -255,6 +287,9 @@ export interface EyeClosureSignals {
   /** Ko'z atrofining o'rtacha yorqinligi (0–255). Kaft soya tashlaydi yoki teri rangida tekis bo'ladi. */
   leftMean?: number
   rightMean?: number
+  /** Qorong'i nuqtalar kontrasti (0–1): ochiq ko'zda yuqori, kaft ostida past */
+  leftContrast?: number
+  rightContrast?: number
 }
 
 /**
@@ -274,21 +309,32 @@ export function classifyEyeClosure(s: EyeClosureSignals): { leftClosed: boolean;
   // yuzning bir tomoni derazadan yoritilgan bo'lsa ham, ikkinchi ko'z bilan solishtiriladi.
   const lm = s.leftMean ?? 0
   const rm = s.rightMean ?? 0
-  const coveredBy = (std: number, otherStd: number, mean: number, otherMean: number) =>
+  const lc = s.leftContrast
+  const rc = s.rightContrast
+  const coveredBy = (
+    std: number,
+    otherStd: number,
+    mean: number,
+    otherMean: number,
+    contrast: number | undefined,
+    otherContrast: number | undefined,
+  ) =>
     (otherStd > 10 && std < otherStd * 0.6) ||
-    (otherMean > 40 && mean < otherMean * 0.72 && std < otherStd * 0.85)
-  const leftCovered = coveredBy(s.leftStd, s.rightStd, lm, rm)
-  const rightCovered = coveredBy(s.rightStd, s.leftStd, rm, lm)
+    (otherMean > 40 && mean < otherMean * 0.72 && std < otherStd * 0.85) ||
+    // Kaft yorug'da bo'lsa ham qorachiq/kiprik qorasi yo'qoladi
+    (contrast !== undefined && otherContrast !== undefined && otherContrast > 0.25 && contrast < otherContrast * 0.55)
+  const leftCovered = coveredBy(s.leftStd, s.rightStd, lm, rm, lc, rc)
+  const rightCovered = coveredBy(s.rightStd, s.leftStd, rm, lm, rc, lc)
+  // Kaft belgisi (piksel tahlili) faqat bitta tomonda bo'lsa — u ustun turadi. Sabab: ko'z
+  // nuqtalari kaft ostida taxmin qilinadi va MediaPipe "ko'z yumildi" qiymatlari ishonchsiz
+  // (ayniqsa yorug'lik bir tomondan tushganda); avval ular qarama-qarshi chiqsa ikkala ko'z
+  // ham "ochiq" deb hisoblanib, test to'xtab qolardi.
+  if (leftCovered !== rightCovered) return { leftClosed: leftCovered, rightClosed: rightCovered }
+  if (leftCovered && rightCovered) return { leftClosed: false, rightClosed: false }
   const leftLid = (s.leftBlink >= 0.45 && blinkDiff >= 0.22) || (earDiff >= 0.07 && blinkDiff >= 0.1)
   const rightLid = (s.rightBlink >= 0.45 && blinkDiff <= -0.22) || (earDiff <= -0.07 && blinkDiff <= -0.1)
-  let leftClosed = leftCovered || leftLid
-  let rightClosed = rightCovered || rightLid
-  // Qarama-qarshi belgilar: ishonchsiz — ikkalasi ham "aniq emas"
-  if (leftClosed && rightClosed) {
-    leftClosed = false
-    rightClosed = false
-  }
-  return { leftClosed, rightClosed }
+  if (leftLid && rightLid) return { leftClosed: false, rightClosed: false }
+  return { leftClosed: leftLid, rightClosed: rightLid }
 }
 
 /**
@@ -370,9 +416,24 @@ export function evaluateFaceFrame(
     y: (landmarks[159].y + landmarks[145].y) / 2,
   }
 
+  const leftStats = sampleRegionStats(canvasCtx, leftCenter.x, leftCenter.y, sampleW, sampleH)
+  const rightStats = sampleRegionStats(canvasCtx, rightCenter.x, rightCenter.y, sampleW, sampleH)
+  const leftStd = leftStats.std
+  const rightStd = rightStats.std
+
   const noseBridge = landmarks[168]
   const eyeSpan = dist2d(leftCenter, rightCenter)
-  if (noseBridge && eyeSpan > 0.02) {
+  // Kaft bilan yopilgan ko'z nuqtalari taxminiy — bosh burilgandek ko'rinadi.
+  // Bir tomon aniq yopilgan bo'lsa, burilish tekshirilmaydi.
+  const oneSideCovered = (() => {
+    const pre = classifyEyeClosure({
+      leftBlink: 0, rightBlink: 0, leftEar: 0.28, rightEar: 0.28,
+      leftStd, rightStd, leftMean: leftStats.mean, rightMean: rightStats.mean,
+      leftContrast: leftStats.contrast, rightContrast: rightStats.contrast,
+    })
+    return pre.leftClosed !== pre.rightClosed
+  })()
+  if (noseBridge && eyeSpan > 0.02 && !oneSideCovered) {
     const dLeft = Math.abs(leftCenter.x - noseBridge.x)
     const dRight = Math.abs(rightCenter.x - noseBridge.x)
     const yawAsym = Math.abs(dLeft - dRight) / eyeSpan
@@ -390,11 +451,6 @@ export function evaluateFaceFrame(
     }
   }
 
-  const leftStats = sampleRegionStats(canvasCtx, leftCenter.x, leftCenter.y, sampleW, sampleH)
-  const rightStats = sampleRegionStats(canvasCtx, rightCenter.x, rightCenter.y, sampleW, sampleH)
-  const leftStd = leftStats.std
-  const rightStd = rightStats.std
-
   const leftBlink = filter.emaLeftBlink
   const rightBlink = filter.emaRightBlink
   const leftEar = filter.emaLeftEar
@@ -409,6 +465,8 @@ export function evaluateFaceFrame(
     rightStd,
     leftMean: leftStats.mean,
     rightMean: rightStats.mean,
+    leftContrast: leftStats.contrast,
+    rightContrast: rightStats.contrast,
   }
   const { leftClosed, rightClosed } = classifyEyeClosure(signals)
 

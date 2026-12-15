@@ -1,35 +1,40 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Eye, HelpCircle, LogOut, Mic, MicOff, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Eye, HelpCircle, LogOut, Mic, MicOff, RotateCcw, SkipForward, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
+import { isEyeDebugEnabled } from '../lib/faceEyeGuard'
 import { useVoiceCommand, type VoiceStatusState } from '../hooks/useVoiceCommand'
 import {
   LOGMAR_ROWS,
-  MAX_TRIALS_PER_ROW,
   OPTOTYPE_LETTERS,
   SIVTSEV_LETTERS,
   START_ROW_INDEX,
   TRIAL_TIMEOUT_SECONDS,
+  WORSE_THAN_CHART_LOGMAR,
+  LETTER_RULE,
+  RING_RULE,
+  advanceGolovin,
+  nextRingDirection,
   assessOptotypeRenderability,
   calcOptotypeHeightPx,
-  checkRowEarlyOutcome,
-  advanceStaircase,
   generateRowLetters,
-  initialStaircase,
-  trialsForPhase,
-  type StaircaseState,
+  initialGolovin,
+  type GolovinState,
   logMarToDecimal,
   logMarToSnellen,
 } from '../lib/optotype'
-import { playCue, playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
+import { markKioskActivity } from '../lib/activity'
+import { playCue, playKioskPrompt, speakDynamicText, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import { matchLetterCommand } from '../lib/vocabMatcher'
-import type { EyeCode, EyeTestResultPayload, LangCode, LetterAlphabet, OptotypeLetter, RowTrialRecord } from '../types'
+import type { EyeCode, EyeTestResultPayload, LangCode, LetterAlphabet, OptotypeLetter, RingDirection, RowTrialRecord } from '../types'
 import { BrandMark } from './BrandMark'
-import { OptotypeSvg } from './OptotypeSvg'
+import { OptotypeSvg, RingSvg } from './OptotypeSvg'
 
 interface KioskVisionTestViewProps {
   lang: LangCode
   eye: EyeCode
+  /** 'letters' — Golovin–Sivtsev harflari (avvalgidek); 'rings' — Landolt halqalari (o'ng qism) */
+  method?: 'letters' | 'rings'
   alphabet?: LetterAlphabet
   stepLabel: string
   pxPerMm: number
@@ -69,6 +74,26 @@ function eyeAllowsAnswer(status: string): boolean {
   return status === 'ok' || status === 'unavailable' || status === 'initializing'
 }
 
+/** Ovozda adashadigan harflar juftligi (aytilishi yaqin) */
+const CONFUSABLE_BY_VOICE: Partial<Record<OptotypeLetter, OptotypeLetter>> = { 'Н': 'М', 'М': 'Н' }
+
+const DIR_NAME: Record<RingDirection, { uz: string; ru: string }> = {
+  up: { uz: 'tepa', ru: 'вверх' },
+  down: { uz: 'past', ru: 'вниз' },
+  left: { uz: 'chap', ru: 'влево' },
+  right: { uz: 'o‘ng', ru: 'вправо' },
+}
+const DIR_ICON: Record<RingDirection, typeof ArrowUp> = { up: ArrowUp, down: ArrowDown, left: ArrowLeft, right: ArrowRight }
+const ARROW_KEYS: Record<string, RingDirection> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }
+const isDirection = (v: string): v is RingDirection => v === 'up' || v === 'down' || v === 'left' || v === 'right'
+
+function ringPrompt(eye: EyeCode, lang: LangCode): string {
+  if (lang === 'ru') {
+    return `${eye === 'OD' ? 'Левый' : 'Правый'} глаз закрыт. На экране кольцо. Скажите, куда оно открыто: вверх, вниз, влево или вправо. Если не видно, скажите «не вижу».`
+  }
+  return `${eye === 'OD' ? 'Chap' : "O'ng"} ko'zingiz yopiq tursin. Ekranda halqa chiqadi. Uning ochiq tomonini ayting: tepa, past, chap yoki o'ng. Ko'rinmasa, ko'rinmayapti deng.`
+}
+
 type EyeGuardWarning = 'both_open' | 'wrong_eye' | 'no_face' | 'turn_straight'
 const EYE_WARNING_DELAY_MS = 300
 const FACE_WARNING_DELAY_MS = 1500
@@ -94,6 +119,7 @@ function eyeGuardWarningText(w: EyeGuardWarning, eye: EyeCode, isRu: boolean): s
 export function KioskVisionTestView({
   lang,
   eye,
+  method = 'letters',
   alphabet = 'sivtsev',
   stepLabel,
   pxPerMm,
@@ -106,15 +132,29 @@ export function KioskVisionTestView({
   onComplete,
 }: KioskVisionTestViewProps) {
   const isRu = lang === 'ru'
+  const rings = method === 'rings'
+  const rule = rings ? RING_RULE : LETTER_RULE
+  const resultMode: EyeTestResultPayload['mode'] = rings ? 'landolt' : 'letters'
 
-  const [staircase, setStaircase] = useState<StaircaseState>(() => initialStaircase(START_ROW_INDEX))
+  const [staircase, setStaircase] = useState<GolovinState>(() => initialGolovin(START_ROW_INDEX))
   const rowIdx = staircase.rowIdx
-  const trialsThisRow = trialsForPhase(staircase.phase)
-  const [trialIdx, setTrialIdx] = useState(0)
-  const [rowLetters, setRowLetters] = useState<OptotypeLetter[]>(() =>
-    generateRowLetters(MAX_TRIALS_PER_ROW, undefined, alphabet),
+  // Har safar bitta harf; ketma-ket bir xil harf chiqmaydi
+  const [currentLetter, setCurrentLetter] = useState<OptotypeLetter>(
+    () => generateRowLetters(1, undefined, alphabet)[0],
   )
-  const [correctCount, setCorrectCount] = useState(0)
+  // Halqa rejimi: joriy yo'nalish (oldingilari — bir xil yo'nalish 3 marta ketma-ket chiqmasin)
+  const dirHistoryRef = useRef<RingDirection[]>([])
+  const [currentDir, setCurrentDir] = useState<RingDirection>(() => {
+    const d = nextRingDirection([])
+    dirHistoryRef.current = [d]
+    return d
+  })
+  /** Bemor nimani topishi kerak: harf yoki yo'nalish (ovoz va xodim javobi shu bilan solishtiriladi) */
+  const expectedAnswer: string = rings ? currentDir : currentLetter
+  const answerName = useCallback(
+    (v: string) => (isDirection(v) ? (isRu ? DIR_NAME[v].ru : DIR_NAME[v].uz) : v),
+    [isRu],
+  )
   const [timeLeft, setTimeLeft] = useState(TRIAL_TIMEOUT_SECONDS)
   const [micRetryKey, setMicRetryKey] = useState(0)
   const [missesCount, setMissesCount] = useState(0)
@@ -159,7 +199,6 @@ export function KioskVisionTestView({
   pausedRef.current = paused
 
   const currentLogMar = LOGMAR_ROWS[rowIdx]
-  const currentLetter = rowLetters[trialIdx] ?? rowLetters[0]
   const sizePx = useMemo(
     () => calcOptotypeHeightPx(currentLogMar, distanceMm, pxPerMm),
     [currentLogMar, distanceMm, pxPerMm],
@@ -167,18 +206,22 @@ export function KioskVisionTestView({
   const renderability = useMemo(() => assessOptotypeRenderability(sizePx), [sizePx])
 
   useEffect(() => {
-    playKioskPrompt(eye === 'OD' ? 'va_od' : 'va_os', lang, voiceEnabled)
+    if (rings) speakDynamicText(ringPrompt(eye, lang), lang, voiceEnabled)
+    else playKioskPrompt(eye === 'OD' ? 'va_od' : 'va_os', lang, voiceEnabled)
     return () => stopKioskSpeech()
-  }, [eye, lang, voiceEnabled])
+  }, [eye, lang, rings, voiceEnabled])
 
   useEffect(() => {
     if (!renderability.renderable && !completedRef.current) {
       completedRef.current = true
-      const bestIdx = Math.max(0, rowIdx - 1)
-      const lm = LOGMAR_ROWS[bestIdx]
+      // Bu qatorni ekran chiza olmaydi: oldingi qator o'qilgan bo'lsagina natija sifatida olinadi
+      const prevTally = staircase.tallies[rowIdx - 1]
+      const lm = rowIdx > 0 && prevTally && prevTally.correct > prevTally.shown - prevTally.correct
+        ? LOGMAR_ROWS[rowIdx - 1]
+        : WORSE_THAN_CHART_LOGMAR
       onComplete({
         eye,
-        mode: 'letters',
+        mode: resultMode,
         finalLogMar: lm,
         decimal: logMarToDecimal(lm),
         snellen: logMarToSnellen(lm),
@@ -186,7 +229,7 @@ export function KioskVisionTestView({
         steps: stepsRef.current,
       })
     }
-  }, [eye, onComplete, renderability.renderable, rowIdx])
+  }, [eye, onComplete, renderability.renderable, resultMode, rowIdx, staircase.tallies])
 
   const recordTrialOutcome = useCallback(
     (isCorrect: boolean, heardLabel?: string) => {
@@ -196,21 +239,23 @@ export function KioskVisionTestView({
       const reactionMs = Math.round(performance.now() - trialStartRef.current)
       reactionSumRef.current += reactionMs
 
-      const nextShown = trialIdx + 1
-      const nextCorrect = correctCount + (isCorrect ? 1 : 0)
-
+      markKioskActivity()
       playCue(isCorrect ? 'ok' : 'miss')
       setFeedbackPulse(isCorrect ? 'ok' : 'miss')
+      const shown = answerName(expectedAnswer)
       if (isCorrect) {
         setFeedbackText(
-          isRu ? `Верно: «${currentLetter}» ✓` : `To‘g‘ri: «${currentLetter}» ✓`,
+          isRu ? `Верно: «${shown}» ✓` : `To‘g‘ri: «${shown}» ✓`,
         )
       } else if (heardLabel && heardLabel !== 'CANNOT_SEE' && heardLabel !== 'unknown') {
+        const heard = answerName(heardLabel)
         setFeedbackText(
           isRu
-            ? `Ошибка: услышано «${heardLabel}» (на экране «${currentLetter}») ✕`
-            : `Xato: «${heardLabel}» eshitildi (ekranda «${currentLetter}») ✕`,
+            ? `Ошибка: услышано «${heard}» (на экране «${shown}») ✕`
+            : `Xato: «${heard}» eshitildi (ekranda «${shown}») ✕`,
         )
+      } else if (rings) {
+        setFeedbackText(isRu ? 'Не видно — следующее кольцо' : 'Ko‘rinmadi — keyingi halqa')
       } else {
         setFeedbackText(isRu ? 'Не видно — следующая буква' : 'Ko‘rinmadi — keyingi harf')
       }
@@ -220,36 +265,26 @@ export function KioskVisionTestView({
         setFeedbackPulse(null)
         setFeedbackText(null)
         if (completedRef.current) return
-
-        const early = checkRowEarlyOutcome(nextCorrect, nextShown, trialsThisRow)
-        if (early === 'continue' && nextShown < trialsThisRow) {
-          setTrialIdx(nextShown)
-          setCorrectCount(nextCorrect)
-          setTimeLeft(TRIAL_TIMEOUT_SECONDS)
-          trialStartRef.current = performance.now()
-          return
+        const step = advanceGolovin(staircase, isCorrect, rule)
+        if (step.rowClosed) {
+          const t = step.state.tallies[step.rowClosed.rowIdx]
+          const lm = LOGMAR_ROWS[step.rowClosed.rowIdx]
+          stepsRef.current.push({
+            logMar: lm,
+            decimal: logMarToDecimal(lm),
+            snellen: logMarToSnellen(lm),
+            shown: t?.shown ?? 0,
+            correct: t?.correct ?? 0,
+            passed: step.rowClosed.passed,
+            avgReactionMs: Math.round(reactionSumRef.current / Math.max(1, totalTrialsRef.current)),
+          })
         }
-
-        const rowPassed =
-          staircase.phase === 'descent' ? nextCorrect >= 1 : early === 'pass' || nextCorrect >= 3
-        const avgReactionMs = Math.round(reactionSumRef.current / Math.max(1, nextShown))
-        stepsRef.current.push({
-          logMar: currentLogMar,
-          decimal: logMarToDecimal(currentLogMar),
-          snellen: logMarToSnellen(currentLogMar),
-          shown: nextShown,
-          correct: nextCorrect,
-          passed: rowPassed,
-          avgReactionMs,
-        })
-
-        const step = advanceStaircase(staircase, rowPassed)
         if (step.finished) {
           completedRef.current = true
           playCue('done')
           onComplete({
             eye,
-            mode: 'letters',
+            mode: resultMode,
             finalLogMar: step.finalLogMar,
             decimal: logMarToDecimal(step.finalLogMar),
             snellen: logMarToSnellen(step.finalLogMar),
@@ -258,21 +293,26 @@ export function KioskVisionTestView({
           })
           return
         }
-
         setStaircase(step.state)
-        setRowLetters(generateRowLetters(MAX_TRIALS_PER_ROW, currentLetter, alphabet))
-        setTrialIdx(0)
-        setCorrectCount(0)
-        reactionSumRef.current = 0
+        if (rings) {
+          const d = nextRingDirection(dirHistoryRef.current)
+          dirHistoryRef.current = [...dirHistoryRef.current.slice(-2), d]
+          setCurrentDir(d)
+        } else {
+          setCurrentLetter(generateRowLetters(1, currentLetter, alphabet)[0])
+        }
         setTimeLeft(TRIAL_TIMEOUT_SECONDS)
         trialStartRef.current = performance.now()
       }, 780)
     },
-    [alphabet, correctCount, currentLetter, currentLogMar, eye, isRu, onComplete, staircase, trialIdx, trialsThisRow],
+    [alphabet, answerName, currentLetter, expectedAnswer, eye, isRu, onComplete, resultMode, rings, rule, staircase],
   )
 
+  // Н va М aytilishi juda yaqin ("en" / "em"): ovoz shu juftlikni adashtirsa, birinchi marta
+  // xato yozilmaydi — qayta so'raladi. Xodim tugmasi va klaviatura bunga kirmaydi.
+  const confusedTrialRef = useRef<number | null>(null)
   const handleVoiceCommand = useCallback(
-    (label: string) => {
+    (label: string, fromVoice = false) => {
       if (completedRef.current || pausedRef.current || advancingRef.current) return
       if (!eyeAllowsAnswer(eyeStatusRef.current)) return
       if (label === 'STOP') {
@@ -288,18 +328,42 @@ export function KioskVisionTestView({
         recordTrialOutcome(false, 'CANNOT_SEE')
         return
       }
-      recordTrialOutcome(label.toUpperCase() === currentLetter, label.toUpperCase())
+      if (rings) {
+        // Halqa: faqat yo'nalish yorlig'i baholanadi (harf yoki boshqa so'z — e'tiborsiz)
+        if (isDirection(label)) recordTrialOutcome(label === currentDir, label)
+        return
+      }
+      const heard = label.toUpperCase()
+      if (
+        fromVoice &&
+        heard !== currentLetter &&
+        CONFUSABLE_BY_VOICE[currentLetter] === heard &&
+        confusedTrialRef.current !== staircase.totalShown
+      ) {
+        confusedTrialRef.current = staircase.totalShown
+        markKioskActivity()
+        setTimeLeft(TRIAL_TIMEOUT_SECONDS)
+        playCue('ready')
+        setFeedbackText(isRu ? 'Не расслышал — повторите чётче' : 'Aniq eshitilmadi — qayta, aniqroq ayting')
+        window.setTimeout(() => setFeedbackText((t) => (t && t.startsWith(isRu ? 'Не расслышал' : 'Aniq eshitilmadi') ? null : t)), 1600)
+        return
+      }
+      recordTrialOutcome(heard === currentLetter, heard)
     },
-    [currentLetter, recordTrialOutcome],
+    [currentDir, currentLetter, isRu, recordTrialOutcome, rings, staircase.totalShown],
   )
 
   const voice = useVoiceCommand({
     lang,
     alphabet,
+    vocab: rings ? 'directions' : 'letters',
     sessionId,
-    expectedLabel: currentLetter,
-    enabled: !paused && !completedRef.current && micRetryKey >= 0,
-    onCommand: handleVoiceCommand,
+    expectedLabel: expectedAnswer,
+    // Mikrofon test oxirigacha ochiq turadi; pauzada faqat javob qabul qilinmaydi
+    enabled: !completedRef.current,
+    listening: !paused,
+    retryKey: micRetryKey,
+    onCommand: (label) => handleVoiceCommand(label, true),
   })
 
   useEffect(() => {
@@ -342,13 +406,22 @@ export function KioskVisionTestView({
         handleVoiceCommand('CANNOT_SEE')
         return
       }
+      // Halqa rejimi: Bluetooth pult / klaviatura strelkalari
+      if (rings) {
+        const d = ARROW_KEYS[ev.key]
+        if (d) {
+          ev.preventDefault()
+          handleVoiceCommand(d)
+        }
+        return
+      }
       if (ev.key.length !== 1) return
       const match = matchLetterCommand(ev.key, alphabet)
       if (match?.type === 'letter') handleVoiceCommand(match.letter)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [alphabet, handleVoiceCommand])
+  }, [alphabet, handleVoiceCommand, rings])
 
   return (
     <div className="relative z-10 flex h-full w-full flex-col justify-between bg-white px-6 py-4 text-[#14243A] sm:px-10">
@@ -362,6 +435,23 @@ export function KioskVisionTestView({
             {isRu ? 'Пауза' : 'Test to‘xtatildi'}
           </span>
           {eyeGuardWarningText(eyeGuardWarning, eye, isRu)}
+        </div>
+      )}
+      {isEyeDebugEnabled() && (
+        <div className="mb-1 rounded-lg bg-slate-900 px-3 py-1 font-mono text-[11px] text-slate-100">
+          holat {eyeGuard.reading.status} • mikrofon {voice.state} • eshitildi «{voice.lastTranscript || '—'}» → {voice.lastLabel ?? '—'}
+          {eyeGuard.reading.debug &&
+            (['left', 'right'] as const).map((side) => {
+              const d = eyeGuard.reading.debug!
+              const L = side === 'left'
+              return (
+                <span key={side} className="ml-3">
+                  {L ? 'CHAP' : 'O‘NG'} blink {(L ? d.leftBlink : d.rightBlink).toFixed(2)} std{' '}
+                  {(L ? d.leftStd : d.rightStd).toFixed(0)} yorug‘ {((L ? d.leftMean : d.rightMean) ?? 0).toFixed(0)} kontr{' '}
+                  {((L ? d.leftContrast : d.rightContrast) ?? 0).toFixed(2)}
+                </span>
+              )
+            })}
         </div>
       )}
       {cameraGuardOff && (
@@ -428,7 +518,13 @@ export function KioskVisionTestView({
       {/* Center Single Optotype Card matching 01_qurilma_va_testlar.png Step 2 — readable at 1.5m */}
       <div className="flex flex-1 flex-col items-center justify-center py-2">
         <div className="mb-4 font-display text-3xl font-extrabold text-[#14243A] sm:text-4xl">
-          {isRu ? 'Назовите букву вслух.' : 'Harfni ovoz bilan ayting.'}
+          {rings
+            ? isRu
+              ? 'Куда открыто кольцо? Скажите вслух.'
+              : 'Halqa qaysi tomonga ochiq? Ovoz bilan ayting.'
+            : isRu
+              ? 'Назовите букву вслух.'
+              : 'Harfni ovoz bilan ayting.'}
         </div>
 
         {micBlocked && (
@@ -451,7 +547,7 @@ export function KioskVisionTestView({
         )}
         <AnimatePresence mode="wait">
           <motion.div
-            key={`${rowIdx}-${trialIdx}`}
+            key={`${rowIdx}-${staircase.totalShown}`}
             initial={{ opacity: 0.25, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0.2, scale: 0.96 }}
@@ -464,9 +560,28 @@ export function KioskVisionTestView({
                   : 'border-slate-200/80 bg-[#F7FAF9]/75'
             }`}
           >
-            <OptotypeSvg letter={currentLetter} sizePx={sizePx} />
+            {rings ? (
+              <RingSvg direction={currentDir} sizePx={sizePx} />
+            ) : (
+              <OptotypeSvg letter={currentLetter} sizePx={sizePx} />
+            )}
           </motion.div>
         </AnimatePresence>
+
+        {rings && (
+          // Qaysi so'zlarni aytish mumkinligini eslatadi (javobni ko'rsatmaydi)
+          <div className="mt-3 flex flex-wrap justify-center gap-2" aria-hidden="true">
+            {(['up', 'down', 'left', 'right'] as RingDirection[]).map((d) => {
+              const Icon = DIR_ICON[d]
+              return (
+                <span key={d} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-sm font-bold text-slate-600">
+                  <Icon size={15} />
+                  {isRu ? DIR_NAME[d].ru : DIR_NAME[d].uz}
+                </span>
+              )
+            })}
+          </div>
+        )}
 
         {feedbackText && (
           <div
@@ -513,7 +628,8 @@ export function KioskVisionTestView({
               type="button"
               onClick={() => {
                 unlockKioskAudio()
-                playKioskPrompt(eye === 'OD' ? 'va_od' : 'va_os', lang, true)
+                if (rings) speakDynamicText(ringPrompt(eye, lang), lang, true)
+                else playKioskPrompt(eye === 'OD' ? 'va_od' : 'va_os', lang, true)
               }}
               className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-[#008F87]"
             >
@@ -525,10 +641,31 @@ export function KioskVisionTestView({
           {showOperatorKeys && (
             <div className="mt-2 flex flex-col items-center gap-1.5" aria-label="Xodim uchun javob tugmalari">
               <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">
-                {isRu ? 'Для сотрудника: нажмите букву, которую назвал пациент' : 'Xodim uchun: bemor aytgan harfni bosing'}
+                {rings
+                  ? isRu
+                    ? 'Для сотрудника: нажмите направление, которое назвал пациент'
+                    : 'Xodim uchun: bemor aytgan tomonni bosing'
+                  : isRu
+                    ? 'Для сотрудника: нажмите букву, которую назвал пациент'
+                    : 'Xodim uchun: bemor aytgan harfni bosing'}
               </span>
               <div className="flex flex-wrap justify-center gap-1.5">
-                {answerLetters.map((letter) => (
+                {rings && (['up', 'down', 'left', 'right'] as RingDirection[]).map((d) => {
+                  const Icon = DIR_ICON[d]
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => handleVoiceCommand(d)}
+                      aria-label={DIR_NAME[d].uz}
+                      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 text-sm font-extrabold text-[#14243A] active:bg-slate-100"
+                    >
+                      <Icon size={18} />
+                      <span>{isRu ? DIR_NAME[d].ru : DIR_NAME[d].uz}</span>
+                    </button>
+                  )
+                })}
+                {!rings && answerLetters.map((letter) => (
                   <button
                     key={letter}
                     type="button"
@@ -570,9 +707,13 @@ export function KioskVisionTestView({
               {isRu ? 'Как отвечать голосом?' : 'Ovoz bilan qanday javob beriladi?'}
             </h3>
             <p className="mt-2 text-sm text-[var(--muted)]">
-              {isRu
-                ? `Чётко назовите одну из букв (${answerLetters.join(', ')}) или скажите «Не вижу».`
-                : `Ekrandagi harfni aniq ayting (${answerLetters.join(', ')}) yoki ko‘rinmasa «Ko‘rinmayapti» / «Bilmayman» deng.`}
+              {rings
+                ? isRu
+                  ? 'Скажите, куда открыто кольцо: «вверх», «вниз», «влево» или «вправо». Не видно — «Не вижу».'
+                  : 'Halqaning ochiq tomonini ayting: «tepa», «past», «chap» yoki «o‘ng». Ko‘rinmasa — «Ko‘rinmayapti».'
+                : isRu
+                  ? `Чётко назовите одну из букв (${answerLetters.join(', ')}) или скажите «Не вижу».`
+                  : `Ekrandagi harfni aniq ayting (${answerLetters.join(', ')}) yoki ko‘rinmasa «Ko‘rinmayapti» / «Bilmayman» deng.`}
             </p>
             <button
               type="button"

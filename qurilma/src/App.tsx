@@ -5,6 +5,7 @@ import { KioskAdminModal } from './components/KioskAdminModal'
 import { KioskColorTestView } from './components/KioskColorTestView'
 import { KioskIdleView } from './components/KioskIdleView'
 import { KioskIntakeView } from './components/KioskIntakeView'
+import { KioskMethodView } from './components/KioskMethodView'
 import { KioskPrepView } from './components/KioskPrepView'
 import { KioskResultQrView } from './components/KioskResultQrView'
 import { KioskVisionTestView } from './components/KioskVisionTestView'
@@ -15,6 +16,8 @@ import {
   saveKioskTestResult,
 } from './lib/kioskApi'
 import { getSharedFaceLandmarker } from './lib/faceEyeGuard'
+import { KIOSK_ACTIVITY_EVENT } from './lib/activity'
+import { releaseCameraStream, releaseMicStream } from './lib/media'
 import type {
   ColorTestResultPayload,
   EyeTestResultPayload,
@@ -22,10 +25,12 @@ import type {
   KioskFinishResponse,
   LangCode,
   LetterAlphabet,
+  TestMethod,
 } from './types'
 
 type KioskStep =
   | 'idle'
+  | 'method'
   | 'intake'
   | 'prep_od'
   | 'va_od'
@@ -60,6 +65,9 @@ export default function App() {
   const [patientName, setPatientName] = useState<string>('')
   const [usesGlasses, setUsesGlasses] = useState<boolean>(false)
   const [alphabet, setAlphabet] = useState<LetterAlphabet>('sivtsev')
+  // Tekshirish usuli: harflar (ovoz) yoki Landolt halqalari. Harf rejimi avvalgidek ishlaydi.
+  const [testMethod, setTestMethod] = useState<TestMethod>('letters')
+  const ringsMode = testMethod !== 'letters'
   const [emergencyFlags, setEmergencyFlags] = useState<string[]>([])
   const [lightingOk, setLightingOk] = useState(true)
 
@@ -129,10 +137,12 @@ export default function App() {
         setOsResult(null)
         setLetterSkipped(false)
         setFinalResult(null)
+        setTestMethod('letters')
       }, 120_000)
     }
     bump()
-    const events = ['pointerdown', 'keydown', 'touchstart'] as const
+    // Ovozli javob va xodim tugmasi ham faollik (KIOSK_ACTIVITY_EVENT): harf testida bemor ekranga tegmaydi
+    const events = ['pointerdown', 'keydown', 'touchstart', KIOSK_ACTIVITY_EVENT] as const
     events.forEach((ev) => window.addEventListener(ev, bump, { passive: true }))
     return () => {
       if (idleTimer !== null) window.clearTimeout(idleTimer)
@@ -140,8 +150,23 @@ export default function App() {
     }
   }, [step])
 
+  // Kamera faqat tayyorgarlik va harf testida, mikrofon faqat harf testlari oralig'ida kerak.
+  // Ular ekranlar orasida ochiq turadi (qayta ochish iPad'da sekin va ishonchsiz), shu yerda yopiladi.
+  useEffect(() => {
+    const cameraSteps: KioskStep[] = ['prep_od', 'va_od', 'prep_os', 'va_os']
+    const micSteps: KioskStep[] = ['va_od', 'prep_os', 'va_os']
+    if (!cameraSteps.includes(step)) releaseCameraStream()
+    if (!micSteps.includes(step)) releaseMicStream()
+  }, [step])
+
+  useEffect(() => () => {
+    releaseCameraStream()
+    releaseMicStream()
+  }, [])
+
   const resetForNextPatient = useCallback(() => {
     setStep('idle')
+    setTestMethod('letters')
     setPatientName('')
     setUsesGlasses(false)
     setEmergencyFlags([])
@@ -241,11 +266,17 @@ export default function App() {
       // Save every result before finalization. Upsert makes a retry safe after a network error.
       for (const eyeResult of [odResult, osResult]) {
         if (!eyeResult) continue
+        // Harflar: 'va_letters' (avvalgidek). Halqalar: 'va' — server ikkalasini bir xil logMAR bilan baholaydi.
         await saveKioskTestResult(sid, {
-          test_code: 'va_letters',
+          test_code: eyeResult.mode === 'landolt' ? 'va' : 'va_letters',
           eye: eyeResult.eye,
           distance_mm: config.distance_mm,
-          payload: { mode: 'letters', steps: eyeResult.steps, totalTrials: eyeResult.totalTrials },
+          payload: {
+            mode: eyeResult.mode,
+            ...(eyeResult.mode === 'landolt' ? { response: testMethod === 'rings_gesture' ? 'gesture' : 'voice' } : {}),
+            steps: eyeResult.steps,
+            totalTrials: eyeResult.totalTrials,
+          },
           score: { logmar: eyeResult.finalLogMar, decimal: eyeResult.decimal, snellen: eyeResult.snellen },
         })
       }
@@ -309,9 +340,25 @@ export default function App() {
               voiceEnabled={voiceEnabled}
               onChangeLang={setLang}
               onToggleVoice={() => setVoiceEnabled((v) => !v)}
-              onStart={() => setStep('intake')}
+              onStart={() => setStep('method')}
               onRetryConnection={loadBootstrap}
               onOpenAdmin={() => setAdminOpen(true)}
+            />
+          </motion.div>
+        )}
+
+        {step === 'method' && (
+          <motion.div key="method" className="h-full" exit={{ opacity: 0 }}>
+            <KioskMethodView
+              lang={lang}
+              voiceEnabled={voiceEnabled}
+              selected={testMethod}
+              gestureAvailable={false}
+              onBack={resetForNextPatient}
+              onSelect={(m) => {
+                setTestMethod(m)
+                setStep('intake')
+              }}
             />
           </motion.div>
         )}
@@ -320,7 +367,7 @@ export default function App() {
           <motion.div key="intake" className="h-full" exit={{ opacity: 0 }}>
             <KioskIntakeView
               lang={lang}
-              onBack={resetForNextPatient}
+              onBack={() => setStep('method')}
               onSubmit={handleNameSubmit}
             />
           </motion.div>
@@ -334,6 +381,7 @@ export default function App() {
               distanceCm={Math.round(config.distance_mm / 10)}
               voiceEnabled={voiceEnabled}
               showGlassesQuestion
+              method={testMethod}
               initialUsesGlasses={usesGlasses}
               initialAlphabet={alphabet}
               busy={startBusy}
@@ -350,6 +398,7 @@ export default function App() {
             <KioskVisionTestView
               lang={lang}
               eye="OD"
+              method={ringsMode ? 'rings' : 'letters'}
               alphabet={alphabet}
               stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Правый глаз' : '3-qadam / 4 • O‘ng ko‘z (OD)'}
               pxPerMm={config.px_per_mm}
@@ -371,6 +420,7 @@ export default function App() {
               eye="OS"
               distanceCm={Math.round(config.distance_mm / 10)}
               voiceEnabled={voiceEnabled}
+              method={testMethod}
               onBack={() => setStep('va_od')}
               onExit={resetForNextPatient}
               onReady={() => setStep('va_os')}
@@ -383,6 +433,7 @@ export default function App() {
             <KioskVisionTestView
               lang={lang}
               eye="OS"
+              method={ringsMode ? 'rings' : 'letters'}
               alphabet={alphabet}
               stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Левый глаз' : '3-qadam / 4 • Chap ko‘z (OS)'}
               pxPerMm={config.px_per_mm}
@@ -460,6 +511,7 @@ export default function App() {
               lang={lang}
               result={finalResult}
               letterSkipped={letterSkipped}
+              ringsMode={ringsMode}
               voiceEnabled={voiceEnabled}
               onNextPatient={resetForNextPatient}
             />

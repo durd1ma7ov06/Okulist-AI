@@ -15,11 +15,14 @@ import { pollKioskClaimStatus } from '../lib/kioskApi'
 import { playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import type { KioskFinishResponse, LangCode, SeverityLevel } from '../types'
 import { BrandMark } from './BrandMark'
+import { RingSvg } from './OptotypeSvg'
 
 interface KioskResultQrViewProps {
   lang: LangCode
   result: KioskFinishResponse
   letterSkipped: boolean
+  /** Ko'rish testi harflar yoki Landolt halqalari bilan o'tkazildi (sarlavha va belgi shunga mos) */
+  ringsMode?: boolean
   voiceEnabled: boolean
   onNextPatient: () => void
 }
@@ -43,6 +46,7 @@ export function KioskResultQrView({
   lang,
   result,
   letterSkipped,
+  ringsMode = false,
   voiceEnabled,
   onNextPatient,
 }: KioskResultQrViewProps) {
@@ -175,11 +179,11 @@ export function KioskResultQrView({
               <div className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--border)] bg-white px-4 py-3.5 shadow-xs">
                 <div className="flex items-center gap-3.5">
                   <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#DDF4F0] font-display text-2xl font-extrabold text-[#14243A]">
-                    A
+                    {ringsMode ? <RingSvg direction="right" sizePx={26} /> : 'A'}
                   </div>
                   <div>
                     <div className="font-display text-lg font-bold text-[#14243A]">
-                      {isRu ? 'Тест букв' : 'Harf testi'}
+                      {ringsMode ? (isRu ? 'Тест колец (Ландольт)' : 'Halqa testi (Landolt)') : isRu ? 'Тест букв' : 'Harf testi'}
                     </div>
                     <div className="font-mono-num text-xs font-semibold text-[var(--muted)]">{letterSummary}</div>
                   </div>
@@ -231,7 +235,9 @@ export function KioskResultQrView({
           {result.ai_explanation && (
             <div className="mt-4 rounded-2xl border border-[#008F87]/25 bg-[#F2FBF9] px-4 py-3 text-xs leading-relaxed text-[#14243A]">
               <div className="mb-1 font-display font-extrabold text-[#008F87]">
-                {isRu ? 'AI-анализ (по буквам и цветам):' : 'AI Tahlil (harf va rang natijasi):'}
+                {ringsMode
+                  ? isRu ? 'AI-анализ (по кольцам и цветам):' : 'AI Tahlil (halqa va rang natijasi):'
+                  : isRu ? 'AI-анализ (по буквам и цветам):' : 'AI Tahlil (harf va rang natijasi):'}
               </div>
               <p>{result.ai_explanation}</p>
             </div>

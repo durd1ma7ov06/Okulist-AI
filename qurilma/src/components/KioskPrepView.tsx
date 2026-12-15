@@ -2,9 +2,11 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, Eye, Glasses, LogOut, Ruler, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
-import { playKioskPrompt, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
-import type { EyeCode, LangCode, LetterAlphabet } from '../types'
+import { isEyeDebugEnabled } from '../lib/faceEyeGuard'
+import { playKioskPrompt, speakDynamicText, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
+import type { EyeCode, LangCode, LetterAlphabet, RingDirection, TestMethod } from '../types'
 import { BrandMark } from './BrandMark'
+import { RingSvg } from './OptotypeSvg'
 
 interface KioskPrepViewProps {
   lang: LangCode
@@ -14,6 +16,8 @@ interface KioskPrepViewProps {
   initialUsesGlasses?: boolean | null
   initialAlphabet?: LetterAlphabet
   showGlassesQuestion?: boolean
+  /** Tekshirish usuli: halqa rejimida harf jadvali tanlovi o'rniga halqa namunasi ko'rsatiladi */
+  method?: TestMethod
   busy?: boolean
   error?: string
   onBack: () => void
@@ -46,6 +50,20 @@ const RED_FLAGS = [
 
 const CAMERA_INIT_TIMEOUT_MS = 8000
 
+const RING_DEMO: Array<{ dir: RingDirection; uz: string; ru: string }> = [
+  { dir: 'up', uz: 'Tepa', ru: 'Вверх' },
+  { dir: 'down', uz: 'Past', ru: 'Вниз' },
+  { dir: 'left', uz: 'Chap', ru: 'Влево' },
+  { dir: 'right', uz: 'O‘ng', ru: 'Вправо' },
+]
+
+function ringPrepPrompt(isOD: boolean, lang: LangCode): string {
+  if (lang === 'ru') {
+    return `Встаньте у отметки на полу и прикройте ладонью ${isOD ? 'левый' : 'правый'} глаз. На экране будет кольцо — говорите, куда оно открыто: вверх, вниз, влево или вправо. Когда будете готовы, нажмите «Начать тест».`
+  }
+  return `Poldagi belgida turing va ${isOD ? 'chap' : "o'ng"} ko'zingizni kaftingiz bilan yoping. Ekranda halqa chiqadi, uning ochiq tomonini ayting: tepa, past, chap yoki o'ng. Tayyor bo'lsangiz, testni boshlash tugmasini bosing.`
+}
+
 export function KioskPrepView({
   lang,
   eye,
@@ -59,7 +77,9 @@ export function KioskPrepView({
   onBack,
   onExit,
   onReady,
+  method = 'letters',
 }: KioskPrepViewProps) {
+  const ringsMode = method !== 'letters'
   const isRu = lang === 'ru'
   const isOD = eye === 'OD'
   const promptKey = isOD ? 'prep_od' : 'prep_os'
@@ -85,9 +105,11 @@ export function KioskPrepView({
   const [emergencyModal, setEmergencyModal] = useState(false)
 
   useEffect(() => {
-    playKioskPrompt(promptKey, lang, voiceEnabled)
+    // Halqa rejimi: oldindan yozilgan (harf testi uchun) mp3 o'rniga halqaga mos yo'riqnoma
+    if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang), lang, voiceEnabled)
+    else playKioskPrompt(promptKey, lang, voiceEnabled)
     return () => stopKioskSpeech()
-  }, [lang, promptKey, voiceEnabled])
+  }, [isOD, lang, promptKey, ringsMode, voiceEnabled])
 
   const toggleFlag = (id: string) => {
     setFlags((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
@@ -226,6 +248,8 @@ export function KioskPrepView({
 
           {showGlassesQuestion && (
             <div className="space-y-3 rounded-2xl border border-[var(--border)] bg-[#F7FAF9] p-4">
+              {!ringsMode && (
+              <>
               <div className="flex items-center gap-2 text-sm font-bold text-[#14243A]">
                 <Eye size={16} className="text-[#008F87]" />
                 <span>{isRu ? 'Таблица букв' : 'Harflar jadvali'}</span>
@@ -242,7 +266,7 @@ export function KioskPrepView({
                 >
                   <span className="text-sm font-extrabold">{isRu ? 'Сивцев–Головин' : 'Sivtsev–Golovin'}</span>
                   <span className={`text-xs font-semibold ${alphabet === 'sivtsev' ? 'text-white/85' : 'text-[var(--muted)]'}`}>
-                    Ш Б М Н К Ы
+                    Ш Б М Н К
                   </span>
                 </button>
                 <button
@@ -260,6 +284,8 @@ export function KioskPrepView({
                   </span>
                 </button>
               </div>
+              </>
+              )}
 
               <div className="flex items-center gap-2 pt-1 text-sm font-bold text-[#14243A]">
                 <Glasses size={16} className="text-[#008F87]" />
@@ -383,8 +409,8 @@ export function KioskPrepView({
                   </span>
                 </div>
               )}
-              {import.meta.env.DEV && reading.debug && (
-                // Faqat lokal ishlab chiqishda: ko'z aniqlashni sozlash uchun xom ko'rsatkichlar
+              {isEyeDebugEnabled() && reading.debug && (
+                // Sozlash rejimi (?debug=1): ko'z aniqlashning xom ko'rsatkichlari
                 <div className="font-mono text-[11px] leading-snug text-slate-500">
                   {(['left', 'right'] as const).map((side) => {
                     const d = reading.debug!
@@ -392,10 +418,11 @@ export function KioskPrepView({
                     const ear = side === 'left' ? d.leftEar : d.rightEar
                     const std = side === 'left' ? d.leftStd : d.rightStd
                     const mean = side === 'left' ? d.leftMean : d.rightMean
+                    const contrast = side === 'left' ? d.leftContrast : d.rightContrast
                     return (
                       <div key={side}>
                         {side === 'left' ? 'CHAP' : 'O‘NG'} blink {blink.toFixed(2)} ear {ear.toFixed(3)} std{' '}
-                        {std.toFixed(1)} yorug‘ {(mean ?? 0).toFixed(0)}
+                        {std.toFixed(1)} yorug‘ {(mean ?? 0).toFixed(0)} kontrast {(contrast ?? 0).toFixed(2)}
                       </div>
                     )
                   })}
@@ -436,7 +463,8 @@ export function KioskPrepView({
               type="button"
               onClick={() => {
                 unlockKioskAudio()
-                playKioskPrompt(promptKey, lang, true)
+                if (ringsMode) speakDynamicText(ringPrepPrompt(isOD, lang), lang, true)
+                else playKioskPrompt(promptKey, lang, true)
               }}
               className="inline-flex min-h-[64px] items-center gap-2 rounded-2xl border border-[var(--border)] bg-white px-5 text-sm font-bold text-[#008F87]"
             >
@@ -447,6 +475,25 @@ export function KioskPrepView({
         </div>
 
         <div className="flex flex-col items-center justify-center gap-3 md:col-span-5">
+          {ringsMode && (
+            // Halqa namunasi o'ng ustunda: chap ustun to'lib, "Testni boshlash" ekrandan chiqib ketmasin
+            <div className="w-full max-w-[270px] rounded-2xl border border-[var(--border)] bg-[#F7FAF9] p-3">
+              <div className="text-center text-sm font-bold leading-snug text-[#14243A]">
+                {isRu ? 'Скажите, куда открыто кольцо:' : 'Halqaning ochiq tomonini ayting:'}
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {RING_DEMO.map(({ dir, uz, ru }) => (
+                  <div key={dir} className="flex items-center justify-center gap-2 rounded-xl bg-white py-2">
+                    <RingSvg direction={dir} sizePx={30} />
+                    <span className="text-base font-extrabold text-[#14243A]">{isRu ? ru : uz}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-2 text-center text-xs font-semibold text-[var(--muted)]">
+                {isRu ? 'Не видно — «Не вижу».' : 'Ko‘rinmasa — «Ko‘rinmayapti».'}
+              </div>
+            </div>
+          )}
           <div
             className={`w-full max-w-[270px] overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950 ${
               camActive ? 'block' : 'hidden'

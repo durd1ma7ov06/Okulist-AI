@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sendKioskSttChunk } from '../lib/kioskApi'
-import { isKioskSpeaking } from '../lib/tts'
+import { markKioskActivity } from '../lib/activity'
+import { acquireMicStream } from '../lib/media'
+import { getAudioContext, isKioskSpeaking } from '../lib/tts'
+import { matchDirectionCommand } from '../lib/directionMatcher'
 import { matchLetterCommand } from '../lib/vocabMatcher'
 import type { LangCode, LetterAlphabet } from '../types'
 
@@ -17,9 +20,19 @@ export type VoiceStatusState =
 export interface UseVoiceCommandOptions {
   lang: LangCode
   alphabet?: LetterAlphabet
+  /** 'letters' — harf testi (avvalgidek); 'directions' — Landolt halqasi: tepa/past/o'ng/chap */
+  vocab?: 'letters' | 'directions'
   sessionId: string | null
   expectedLabel?: string
+  /** Mikrofon oqimi va tanish tizimi ishlaydi (test ekrani ochiq) */
   enabled: boolean
+  /**
+   * Javob qabul qilinadimi. Pauzada (ko'z yopilmagan, yordam oynasi) false bo'ladi, lekin
+   * mikrofon O'CHMAYDI: avval har pauzada qayta ochilardi va iPad'da ovoz yo'qolib qolardi.
+   */
+  listening?: boolean
+  /** O'zgarsa, mikrofon qaytadan ulanadi («Qayta urinish» tugmasi) */
+  retryKey?: number
   onCommand: (label: string, confidence: number, source: 'browser' | 'server_stt', rawText?: string) => void
 }
 
@@ -140,9 +153,12 @@ function encodeWav16k(samples: Float32Array): Blob {
 export function useVoiceCommand({
   lang,
   alphabet = 'latin',
+  vocab = 'letters',
   sessionId,
   expectedLabel,
   enabled,
+  listening = true,
+  retryKey = 0,
   onCommand,
 }: UseVoiceCommandOptions) {
   const [state, setState] = useState<VoiceStatusState>('idle')
@@ -150,8 +166,14 @@ export function useVoiceCommand({
   const [lastLabel, setLastLabel] = useState<string | null>(null)
   const [lastTranscript, setLastTranscript] = useState<string>('')
 
-  const enabledRef = useRef(enabled)
-  enabledRef.current = enabled
+  // enabledRef — javob qabul qilish ruxsati (oqim ochiq + pauza yo'q)
+  const enabledRef = useRef(enabled && listening)
+  enabledRef.current = enabled && listening
+  // Pauzadan chiqqanda eski (pauza paytidagi) ovoz bo'laklari javob bo'lib ketmasin
+  const resumedAtRef = useRef(0)
+  const wasListeningRef = useRef(listening)
+  if (listening && !wasListeningRef.current) resumedAtRef.current = Date.now()
+  wasListeningRef.current = listening
   const sessionIdRef = useRef(sessionId)
   sessionIdRef.current = sessionId
   const expectedRef = useRef(expectedLabel)
@@ -165,20 +187,34 @@ export function useVoiceCommand({
   // Bitta aytilgan harf ikki marta hisoblanmasligi uchun: brauzer va server bir xil gapni
   // alohida taniydi, kech kelgan server javobi keyingi harfga yozilib qolmasin.
   const acceptedAtRef = useRef(0)
-  const streamRef = useRef<MediaStream | null>(null)
-  const audioCtxRef = useRef<AudioContext | null>(null)
+  // Server "UNKNOWN" (shovqin yoki «ko'rinmayapti») qaytargan harf: birinchi marta «Qayta ayting»
+  const unknownForExpectedRef = useRef<string | null>(null)
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null)
+  const sinkRef = useRef<GainNode | null>(null)
   const processorRef = useRef<ScriptProcessorNode | null>(null)
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null)
   const inFlightServerRef = useRef(false)
 
   const mapTranscriptToCommand = useCallback((raw: string): string | null => {
+    if (vocab === 'directions') {
+      const dm = matchDirectionCommand(raw)
+      if (!dm) return null
+      return dm.type === 'direction' ? dm.direction : dm.command
+    }
     const match = matchLetterCommand(raw, alphabet)
     if (!match) return null
     return match.type === 'letter' ? match.letter : match.command
-  }, [alphabet])
+  }, [alphabet, vocab])
 
   const normalizeServerLabel = useCallback((serverLabel: string | null, rawText: string): string | null => {
-    if (serverLabel === 'unknown') return 'CANNOT_SEE'
+    if (serverLabel === 'unknown') {
+      // Gemini "UNKNOWN" ni shovqinda ham beradi: bir harfga birinchi marta — qayta so'raymiz,
+      // ikkinchi marta — «ko'rinmadi». Shunda tanilmagan ovoz bemorga xato bo'lib yozilmaydi.
+      const expected = expectedRef.current ?? ''
+      if (unknownForExpectedRef.current === expected) return 'CANNOT_SEE'
+      unknownForExpectedRef.current = expected
+      return null
+    }
     if (serverLabel) return serverLabel
     if (rawText) return mapTranscriptToCommand(rawText)
     return null
@@ -203,14 +239,16 @@ export function useVoiceCommand({
       processorRef.current.onaudioprocess = null
       processorRef.current = null
     }
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {})
-      audioCtxRef.current = null
+    // AudioContext va mikrofon oqimi umumiy (lib/tts, lib/media): yopilmaydi, faqat uziladi
+    for (const node of [sourceNodeRef.current, sinkRef.current]) {
+      try {
+        node?.disconnect()
+      } catch {
+        // Ignore
+      }
     }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop())
-      streamRef.current = null
-    }
+    sourceNodeRef.current = null
+    sinkRef.current = null
     setMicLevel(0)
   }, [])
 
@@ -222,6 +260,7 @@ export function useVoiceCommand({
     }
 
     let cancelled = false
+    let wakeCleanup: (() => void) | null = null
 
     const accept = (
       label: string,
@@ -232,6 +271,8 @@ export function useVoiceCommand({
     ) => {
       acceptedAtRef.current = Date.now()
       cooldownUntilRef.current = Date.now() + cooldownMs
+      unknownForExpectedRef.current = null
+      markKioskActivity()
       setLastLabel(label)
       setLastTranscript(transcript)
       setState('recognized')
@@ -250,32 +291,20 @@ export function useVoiceCommand({
       setState('requesting_permission')
       let stream: MediaStream
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-          },
-        })
+        stream = await acquireMicStream()
       } catch {
         if (!cancelled) setState('permission_denied')
         return
       }
 
-      if (cancelled || !enabledRef.current) {
-        stream.getTracks().forEach((t) => t.stop())
-        return
-      }
-
-      streamRef.current = stream
+      if (cancelled) return
       setState('listening')
 
       // Fast browser SpeechRecognition with 5 alternatives alongside server Gemini/Whisper STT
       const SR = getSpeechRecognitionCtor()
       if (SR) {
         const startSR = () => {
-          if (cancelled || !enabledRef.current) return
+          if (cancelled) return
           try {
             const rec = new SR()
             // O'zbekcha harf nomlari ruscha bilan bir xil (ka, el, te, ze, er, en, de),
@@ -287,6 +316,8 @@ export function useVoiceCommand({
             let interimTimer: number | undefined
             rec.onresult = (ev) => {
               if (!enabledRef.current || isKioskSpeaking() || Date.now() < cooldownUntilRef.current) return
+              // Pauza paytida boshlangan gap — javob emas
+              if (Date.now() - resumedAtRef.current < 400) return
               // Server shu gapni yaqinda qabul qilgan bo'lsa, brauzer natijasi takror hisoblanmaydi.
               if (Date.now() - acceptedAtRef.current < BROWSER_DEDUP_MS) return
               const lastIdx = ev.results.length - 1
@@ -325,7 +356,7 @@ export function useVoiceCommand({
               if (FATAL_SR_ERRORS.has(code)) srFatal = true
             }
             rec.onend = () => {
-              if (!cancelled && enabledRef.current && !srFatal) {
+              if (!cancelled && !srFatal) {
                 setTimeout(startSR, 250)
               }
             }
@@ -340,14 +371,17 @@ export function useVoiceCommand({
 
       // Precision Pre-Roll Ring Buffer + Speech-End Detector -> Direct 16kHz WAV -> Server 1 Whisper
       try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-        const ctx = new AudioCtx()
-        audioCtxRef.current = ctx
-        if (ctx.state === 'suspended') {
+        const ctx = getAudioContext()
+        if (!ctx) throw new Error('AudioContext yo\'q')
+        if (ctx.state !== 'running') {
           await ctx.resume().catch(() => {})
         }
+        // iPad teginishsiz audio'ni uyg'otmasligi mumkin: birinchi teginishda uyg'otamiz
+        const wake = () => {
+          if (ctx.state !== 'running') ctx.resume().catch(() => {})
+        }
+        window.addEventListener('pointerdown', wake, { passive: true })
+        wakeCleanup = () => window.removeEventListener('pointerdown', wake)
 
         const source = ctx.createMediaStreamSource(stream)
         const processor = ctx.createScriptProcessor(2048, 1, 1)
@@ -357,6 +391,8 @@ export function useVoiceCommand({
         processor.connect(silentGain)
         silentGain.connect(ctx.destination)
         processorRef.current = processor
+        sourceNodeRef.current = source
+        sinkRef.current = silentGain
 
         const PRE_ROLL_TARGET = 5200 // ~325 ms at 16 kHz
         const MIN_UTT_SAMPLES = 4400 // 275 ms min utterance so short letters ('N', 'K', 'T') aren't dropped
@@ -388,13 +424,24 @@ export function useVoiceCommand({
             const wavBlob = encodeWav16k(samples)
             const fd = new FormData()
             fd.append('audio', wavBlob, 'utterance.wav')
-            fd.append('vocab', alphabet === 'sivtsev' ? 'sivtsev' : 'letters')
-            fd.append('lang', alphabet === 'sivtsev' ? 'ru' : lang)
+            if (vocab === 'directions') {
+              // Server lug'ati: up/down/left/right/unknown (Whisper; o'zbekcha va ruscha so'zlar)
+              fd.append('vocab', 'directions')
+              fd.append('lang', lang === 'ru' ? 'ru' : 'uz')
+            } else {
+              fd.append('vocab', alphabet === 'sivtsev' ? 'sivtsev' : 'letters')
+              fd.append('lang', alphabet === 'sivtsev' ? 'ru' : lang)
+            }
             if (sessionIdRef.current) fd.append('session_id', sessionIdRef.current)
             if (expectedRef.current) fd.append('expected', expectedRef.current)
 
             const res = await sendKioskSttChunk(fd)
             if (cancelled || !enabledRef.current) return
+            // Pauzadan oldin aytilgan gap: javob sifatida olinmaydi
+            if (startedAt < resumedAtRef.current) {
+              if (stateRef.current === 'processing') setState('listening')
+              return
+            }
             // Bu gap davomida (yoki undan keyin) brauzer allaqachon javob bergan: tashlab yuboramiz.
             if (acceptedAtRef.current >= startedAt) {
               if (stateRef.current === 'processing') setState('listening')
@@ -431,7 +478,7 @@ export function useVoiceCommand({
         }
 
         processor.onaudioprocess = (ev) => {
-          if (cancelled || !enabledRef.current) return
+          if (cancelled) return
           const raw = ev.inputBuffer.getChannelData(0)
           const pcm16 = downsampleTo16k(raw, ctx.sampleRate)
 
@@ -441,8 +488,8 @@ export function useVoiceCommand({
           const rms = Math.sqrt(sumSq / pcm16.length)
           setMicLevel(Math.min(1, rms * 11))
 
-          // Echo guard while Kiosk TTS prompt is playing or during post-answer cooldown
-          if (isKioskSpeaking() || Date.now() < cooldownUntilRef.current) {
+          // Pauza, TTS yo'riqnomasi yoki javobdan keyingi qisqa tanaffus: yozib olinmaydi
+          if (!enabledRef.current || isKioskSpeaking() || Date.now() < cooldownUntilRef.current) {
             speechActive = false
             speechOnsetFrames = 0
             activeChunks = []
@@ -521,9 +568,10 @@ export function useVoiceCommand({
 
     return () => {
       cancelled = true
+      wakeCleanup?.()
       stopAll()
     }
-  }, [alphabet, enabled, lang, mapTranscriptToCommand, normalizeServerLabel, stopAll])
+  }, [alphabet, enabled, lang, mapTranscriptToCommand, normalizeServerLabel, retryKey, stopAll, vocab])
 
   return {
     state,
