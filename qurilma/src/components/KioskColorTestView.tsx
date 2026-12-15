@@ -226,7 +226,7 @@ export function KioskColorTestView({
           </span>
           <span className="text-slate-300">|</span>
           <span className="rounded-lg bg-[#DDF4F0] px-3 py-1 text-xs font-extrabold text-[#008F87]">
-            {isRu ? `Шаг 4 из 4 • Цветовой тест (${plateIdx + 1}/${PLATES.length})` : `4-qadam / 4 • Rang testi (${plateIdx + 1}/${PLATES.length})`}
+            {isRu ? `Шаг 4 из 5 • Цветовой тест (${plateIdx + 1}/${PLATES.length})` : `4-qadam / 5 • Rang testi (${plateIdx + 1}/${PLATES.length})`}
           </span>
         </div>
 

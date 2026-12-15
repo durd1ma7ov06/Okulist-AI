@@ -3,6 +3,8 @@ import { Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { KioskAdminModal } from './components/KioskAdminModal'
 import { KioskColorTestView } from './components/KioskColorTestView'
+import type { ScanSummary } from './lib/scanSummary'
+import { lazy, Suspense } from 'react'
 import { KioskIdleView } from './components/KioskIdleView'
 import { KioskGesturePracticeView } from './components/KioskGesturePracticeView'
 import { KioskIntakeView } from './components/KioskIntakeView'
@@ -31,7 +33,10 @@ import type {
   TestMethod,
 } from './types'
 
+const KioskEyeScan = lazy(() => import('./components/KioskEyeScan').then(m => ({ default: m.KioskEyeScan })))
+
 type KioskStep =
+  | 'eye_scan'
   | 'idle'
   | 'method'
   | 'intake'
@@ -84,6 +89,7 @@ export default function App() {
   const [submitError, setSubmitError] = useState<string>('')
   const [startError, setStartError] = useState('')
   const [startBusy, setStartBusy] = useState(false)
+  const [scan, setScan] = useState<ScanSummary | null>(null)
   const [pendingColorResult, setPendingColorResult] = useState<ColorTestResultPayload | null>(null)
   const startInFlight = useRef(false)
   const submitInFlight = useRef(false)
@@ -141,6 +147,8 @@ export default function App() {
         setOdResult(null)
         setOsResult(null)
         setLetterSkipped(false)
+        setScan(null)
+        setPendingColorResult(null)
         setFinalResult(null)
         setTestMethod('letters')
       }, 120_000)
@@ -180,6 +188,7 @@ export default function App() {
     setOsResult(null)
     setLetterSkipped(false)
     setFinalResult(null)
+    setScan(null)
     setSubmitError('')
     setStartError('')
     setPendingColorResult(null)
@@ -247,7 +256,7 @@ export default function App() {
     setStep('color')
   }
 
-  const handleColorComplete = async (colorRes: ColorTestResultPayload) => {
+  const submitResults = async (colorRes: ColorTestResultPayload) => {
     if (submitInFlight.current) return
     submitInFlight.current = true
     setPendingColorResult(colorRes)
@@ -354,6 +363,18 @@ export default function App() {
           </motion.div>
         )}
 
+        {step === 'eye_scan' && (
+          <motion.div key="eye_scan" className="relative h-full overflow-y-auto overscroll-contain p-5 sm:p-8">
+            <Suspense fallback={<Loader2 className="mx-auto mt-20 animate-spin" />}>
+              <KioskEyeScan lang={lang} onBack={() => setStep('color')} onComplete={(summary) => {
+                if (!pendingColorResult || submitInFlight.current) return
+                setScan(summary)
+                void submitResults(pendingColorResult)
+              }} />
+            </Suspense>
+          </motion.div>
+        )}
+
         {step === 'method' && (
           <motion.div key="method" className="h-full overflow-y-auto overscroll-contain" exit={{ opacity: 0 }}>
             <KioskMethodView
@@ -422,7 +443,7 @@ export default function App() {
               method={ringsMode ? 'rings' : 'letters'}
               response={gestureMode ? 'gesture' : 'voice'}
               alphabet={alphabet}
-              stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Правый глаз' : '3-qadam / 4 • O‘ng ko‘z (OD)'}
+              stepLabel={lang === 'ru' ? 'Шаг 3 из 5 • Правый глаз' : '3-qadam / 5 • O‘ng ko‘z (OD)'}
               pxPerMm={config.px_per_mm}
               distanceMm={config.distance_mm}
               sessionId={sessionId}
@@ -458,7 +479,7 @@ export default function App() {
               method={ringsMode ? 'rings' : 'letters'}
               response={gestureMode ? 'gesture' : 'voice'}
               alphabet={alphabet}
-              stepLabel={lang === 'ru' ? 'Шаг 3 из 4 • Левый глаз' : '3-qadam / 4 • Chap ko‘z (OS)'}
+              stepLabel={lang === 'ru' ? 'Шаг 3 из 5 • Левый глаз' : '3-qadam / 5 • Chap ko‘z (OS)'}
               pxPerMm={config.px_per_mm}
               distanceMm={config.distance_mm}
               sessionId={sessionId}
@@ -478,7 +499,11 @@ export default function App() {
               voiceEnabled={voiceEnabled}
               onBack={() => setStep(letterSkipped ? 'prep_od' : 'va_os')}
               onExit={resetForNextPatient}
-              onComplete={handleColorComplete}
+              onComplete={(color) => {
+                setPendingColorResult(color)
+                setScan(null)
+                setStep('eye_scan')
+              }}
             />
           </motion.div>
         )}
@@ -497,7 +522,7 @@ export default function App() {
                   <p className="mt-2 text-sm text-[var(--muted)]">{submitError}</p>
                   <button
                     type="button"
-                    onClick={() => pendingColorResult && handleColorComplete(pendingColorResult)}
+                    onClick={() => pendingColorResult && submitResults(pendingColorResult)}
                     disabled={!pendingColorResult}
                     className="mt-5 min-h-[52px] rounded-2xl bg-[#008F87] px-8 text-base font-bold text-white disabled:opacity-50"
                   >
@@ -533,6 +558,7 @@ export default function App() {
             <KioskResultQrView
               lang={lang}
               result={finalResult}
+              scan={scan}
               letterSkipped={letterSkipped}
               ringsMode={ringsMode}
               voiceEnabled={voiceEnabled}

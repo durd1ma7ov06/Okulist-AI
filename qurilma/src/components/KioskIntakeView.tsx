@@ -102,7 +102,7 @@ export function KioskIntakeView({ lang, onBack, onSubmit }: KioskIntakeViewProps
           </span>
           <span className="text-slate-300">|</span>
           <span className="text-sm font-bold text-[var(--muted)]">
-            {isRu ? 'Шаг 1 из 4 • Имя' : '1-qadam / 4 • Ism'}
+            {isRu ? 'Шаг 1 из 5 • Имя' : '1-qadam / 5 • Ism'}
           </span>
         </div>
 

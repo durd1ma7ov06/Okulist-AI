@@ -193,8 +193,8 @@ export function KioskPrepView({
           <span className="text-sm font-bold text-[var(--muted)]">
             {showGlassesQuestion
               ? isRu
-                ? 'Шаг 2 из 4 • Подготовка'
-                : '2-qadam / 4 • Tayyorgarlik'
+                ? 'Шаг 2 из 5 • Подготовка'
+                : '2-qadam / 5 • Tayyorgarlik'
               : isRu
                 ? 'Смена глаза (OS)'
                 : 'Chap ko‘zga o‘tish (OS)'}
