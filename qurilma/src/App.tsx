@@ -19,6 +19,7 @@ import {
 import { getSharedFaceLandmarker } from './lib/faceEyeGuard'
 import { getSharedHandLandmarker } from './lib/handLandmarker'
 import { KIOSK_ACTIVITY_EVENT } from './lib/activity'
+import { reportedEye } from './lib/eyeReport'
 import { releaseCameraStream, releaseMicStream } from './lib/media'
 import type {
   ColorTestResultPayload,
@@ -274,7 +275,8 @@ export default function App() {
         // Harflar: 'va_letters' (avvalgidek). Halqalar: 'va' — server ikkalasini bir xil logMAR bilan baholaydi.
         await saveKioskTestResult(sid, {
           test_code: eyeResult.mode === 'landolt' ? 'va' : 'va_letters',
-          eye: eyeResult.eye,
+          // PDF / AI xulosa / bot uchun ko'z nomi (lib/eyeReport.ts — jamoa qarori, 15.12)
+          eye: reportedEye(eyeResult.eye),
           distance_mm: config.distance_mm,
           payload: {
             mode: eyeResult.mode,
