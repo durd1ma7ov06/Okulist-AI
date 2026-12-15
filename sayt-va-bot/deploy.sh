@@ -49,7 +49,7 @@ echo "== 2/4 Sayt build"
 (cd "$here/web" && npm run build)
 
 tar -czf "$pkg" -C "$here" --exclude=__pycache__ --exclude='*.pyc' --exclude=tts_cache --exclude=.stt_samples \
-    api/app api/scripts api/requirements.txt bot/app bot/requirements.txt web/dist
+    api/app api/scripts api/requirements.txt bot/app bot/requirements.txt web/dist ops
 echo "Paket: $pkg"
 
 if [[ $dry -eq 1 ]]; then
@@ -107,6 +107,10 @@ for part in api bot; do
     sudo install -m 0644 "$stage/$part/requirements.txt" "/opt/okulist/$part/requirements.txt"
     sudo chown -R "$owner" "/opt/okulist/$part/app"
 done
+
+# Server sozlamalari (zaxira timer, nginx xavfsizlik, firewall): faqat nusxa, qo'llash — ops/apply_server_hardening.sh
+sudo install -d /opt/okulist/ops
+sudo rsync -a "$stage/ops/" /opt/okulist/ops/
 
 # Hisobot skriptlari (pilot_report.py, validation_metrics.py)
 sudo rsync -a --exclude __pycache__ "$stage/api/scripts/" /opt/okulist/api/scripts/

@@ -78,6 +78,7 @@ const AmslerTestView = named(() => import('./components/ExtraTestsView'), 'Amsle
 const AstigmatismTestView = named(() => import('./components/ExtraTestsView'), 'AstigmatismTestView')
 const NearVisionTestView = named(() => import('./components/ExtraTestsView'), 'NearVisionTestView')
 const EyeExercisesView = named(() => import('./components/EyeExercisesView'), 'EyeExercisesView')
+const EyePhotoAnalysisView = named(() => import('./components/EyePhotoAnalysisView'), 'EyePhotoAnalysisView')
 const HomeDashboardView = named(() => import('./components/HomeDashboardView'), 'HomeDashboardView')
 const IntakeSurveyView = named(() => import('./components/IntakeSurveyView'), 'IntakeSurveyView')
 const ProfileView = named(() => import('./components/ProfileView'), 'ProfileView')
@@ -128,6 +129,7 @@ type Screen =
   | 'history'
   | 'profile'
   | 'exercises'
+  | 'eye_scan'
   | 'ai_chat'
   | 'care_chat'
   | 'settings'
@@ -370,6 +372,7 @@ export function App() {
       history: ['Natijalar tarixi', 'История результатов'],
       profile: ['Profil', 'Профиль'],
       exercises: ['Ko‘zga dam', 'Отдых для глаз'],
+      eye_scan: ['Ko‘z tahlili', 'Анализ глаз'],
       ai_chat: ['AI yordamchi', 'AI-помощник'],
       care_chat: ['Tekshiruvchi bilan aloqa', 'Связь с врачом'],
       settings: ['Sozlamalar', 'Настройки'],
@@ -713,7 +716,7 @@ export function App() {
     { id: 'profile' as const, label: lang === 'ru' ? 'Профиль' : 'Profil', icon: UserIcon },
   ]
   const showPatientNav = [
-    'entry', 'tests', 'history', 'ai_chat', 'care_chat', 'profile', 'exercises',
+    'entry', 'tests', 'history', 'ai_chat', 'care_chat', 'profile', 'exercises', 'eye_scan',
   ].includes(screen)
   const isImmersiveFlow = [
     'test_prep', 'intake_survey', 'emergency_alert', 'cover_left', 'test_od',
@@ -725,6 +728,7 @@ export function App() {
     if (screen === id) return true
     if (id === 'ai_chat' && screen === 'care_chat') return true
     if (id === 'history' && screen === 'results') return true
+    if (id === 'tests' && screen === 'eye_scan') return true
     if (
       id === 'tests' &&
       [
@@ -1052,6 +1056,8 @@ export function App() {
                           ? lang === 'ru' ? 'Чат · ИИ-помощник и проверяющий' : 'Chat · AI va Tekshiruvchi aloqasi'
                           : screen === 'exercises'
                             ? lang === 'ru' ? 'Отдых для глаз · 20-20-20' : 'Ko‘zga dam · 20-20-20'
+                            : screen === 'eye_scan'
+                              ? lang === 'ru' ? 'Анализ глаз · по фото' : 'Ko‘z tahlili · rasm orqali'
                             : screen === 'settings'
                               ? lang === 'ru' ? 'Настройки приложения' : 'Ilova sozlamalari'
                               : lang === 'ru' ? 'Личный профиль' : 'Shaxsiy profil'}
@@ -1145,6 +1151,7 @@ export function App() {
               onStartLetters={() => startPatientTest('letters')}
               onStartColor={() => startPatientTest('color')}
               onOpenExercises={() => navigateTo('exercises')}
+              onOpenEyeScan={() => navigateTo('eye_scan')}
               onOpenHistory={openHistory}
               onOpenAiChat={() => navigateTo('ai_chat')}
               onOpenDoctorChat={() => navigateTo('care_chat')}
@@ -1164,6 +1171,7 @@ export function App() {
               onStartCombined={() => startPatientTest('combined')}
               onStartFullSuite={() => startPatientTest('full')}
               onOpenExercises={() => navigateTo('exercises')}
+              onOpenEyeScan={() => navigateTo('eye_scan')}
               onRunJudgeDemo={handleJudgeDemo}
             />
           )}
@@ -1477,6 +1485,15 @@ export function App() {
                 refreshUserOverview(selectedProfileId).catch(() => undefined)
               }}
               onBack={() => setScreen('entry')}
+            />
+          )}
+
+          {screen === 'eye_scan' && (
+            <EyePhotoAnalysisView
+              lang={lang}
+              onBack={() => navigateTo('tests')}
+              onStartLetters={() => startPatientTest('letters')}
+              onOpenDoctorChat={() => navigateTo('care_chat')}
             />
           )}
 

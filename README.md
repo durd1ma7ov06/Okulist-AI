@@ -54,3 +54,10 @@ Har kim **o'z kompyuterida, o'z Claude Code'ida** ishlaydi — bitta chatni bo'l
   ssh -i "Okulist AI.pem" ubuntu@3.26.70.60 tail /home/ubuntu/okulist-deploy-history.log        # sayt, API, bot
   ssh -i "Okulist Qurilma.pem" ubuntu@16.176.216.76 tail /home/ubuntu/okulist-deploy-history.log  # qurilma
   ```
+
+## Server: zaxira va xavfsizlik (`sayt-va-bot/ops/`)
+
+- **Zaxira:** har kecha 02:30 (Toshkent) `okulist-backup.timer` bazaning tekshirilgan, siqilgan nusxasini `/opt/okulist/backups` ga oladi (oxirgi 14 tasi saqlanadi).
+- **Kompyuterga nusxa** (server diski buzilsa ham ma'lumot qolsin) — haftada bir marta: `./sayt-va-bot/ops/pull_backups.sh` → `Desktop/Okulist_zaxira` (bemor ma'lumotlari: hech qayerga yuklamang).
+- **Qo'llash** (bir marta, `deploy.sh` dan keyin): `ssh -i "Okulist AI.pem" ubuntu@3.26.70.60 'sudo bash -s' < sayt-va-bot/ops/apply_server_hardening.sh` — timer, nginx xavfsizlik sarlavhalari (HSTS, nosniff, frame-ancestors faqat Telegram) va firewall (22/80/443).
+- **Tiklash:** `backup_db.py` boshidagi izohga qarang.

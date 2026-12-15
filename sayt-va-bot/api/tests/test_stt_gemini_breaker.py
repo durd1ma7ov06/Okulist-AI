@@ -58,3 +58,57 @@ def test_success_resets_failure_counter(monkeypatch):
     assert stt._gemini_classify_letter(b"wav", "sivtsev", SETTINGS)[0] == "К"
     assert stt._gemini_state["fails"] == 0
     _reset()
+
+
+# --- Gemini va Whisper parallel ishlashi -------------------------------------------------
+import time as _time
+
+import numpy as _np
+
+
+def _tone_wav() -> bytes:
+    pcm = (_np.sin(_np.arange(16000 * 0.5) * 2 * _np.pi * 220 / 16000) * 0.4).astype(_np.float32)
+    return stt._pcm_to_wav_bytes(pcm)
+
+
+def _setup(monkeypatch, gemini_delay: float, gemini_label, whisper_text: str):
+    _reset()
+    cfg = SimpleNamespace(ai_api_key="k", environment="production", stt_gemini_model="m", stt_gemini_timeout_s=2.0)
+    monkeypatch.setattr(stt, "get_settings", lambda: cfg)
+    monkeypatch.setattr(stt, "_get_whisper_model", lambda: object())
+    monkeypatch.setattr(stt, "_run_whisper_pass", lambda *a, **k: whisper_text)
+
+    def fake_gemini(*a, **k):
+        _time.sleep(gemini_delay)
+        return gemini_label, str(gemini_label)
+
+    monkeypatch.setattr(stt, "_gemini_classify_letter", fake_gemini)
+
+
+def test_whisper_hit_returns_immediately_without_waiting_for_gemini(monkeypatch):
+    _setup(monkeypatch, gemini_delay=1.5, gemini_label="К", whisper_text="ка")
+    t = _time.perf_counter()
+    res = stt.transcribe_command(_tone_wav(), "sivtsev")
+    assert res.engine == "whisper-base" and res.label == "К"
+    assert _time.perf_counter() - t < 1.0  # Gemini 1,5 s ni kutmadi
+
+
+def test_gemini_rescues_when_whisper_misses(monkeypatch):
+    _setup(monkeypatch, gemini_delay=0.3, gemini_label="Ы", whisper_text="")
+    res = stt.transcribe_command(_tone_wav(), "sivtsev")
+    assert res.engine == "gemini-audio" and res.label == "Ы"
+
+
+def test_gemini_already_done_is_preferred(monkeypatch):
+    _setup(monkeypatch, gemini_delay=0.0, gemini_label="Ш", whisper_text="ка")
+    monkeypatch.setattr(stt, "_run_whisper_pass", lambda *a, **k: (_time.sleep(0.2), "ка")[1])
+    res = stt.transcribe_command(_tone_wav(), "sivtsev")
+    assert res.engine == "gemini-audio" and res.label == "Ш"
+
+
+def test_slow_gemini_does_not_exceed_budget(monkeypatch):
+    _setup(monkeypatch, gemini_delay=5.0, gemini_label="Ш", whisper_text="")
+    t = _time.perf_counter()
+    res = stt.transcribe_command(_tone_wav(), "sivtsev")
+    assert res.engine == "whisper-base" and res.label is None
+    assert _time.perf_counter() - t < 2.8  # 2,0 s muddat + 0,3 s

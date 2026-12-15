@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_provider: str = "gemini"
     ai_model: str = "gemini-2.5-flash"
+    # Harf tanish uchun alohida, tezroq model: Sidney serveridan o'lchov — flash 1.8–9 s (beqaror),
+    # flash-lite 2.3–2.9 s (barqaror), aniqligi bir xil.
+    stt_gemini_model: str = "gemini-2.5-flash-lite"
+    stt_gemini_timeout_s: float = 4.5
     ai_api_url: str = ""
 
     model_config = SettingsConfigDict(

@@ -7,6 +7,7 @@ import wave
 from dataclasses import dataclass
 
 import logging
+from concurrent.futures import Future, ThreadPoolExecutor
 
 import av
 import httpx
@@ -16,6 +17,8 @@ from app.config import get_settings
 from app.services.vocab import match_vocab
 
 _whisper_model = None
+# Gemini so'rovlari uchun (tarmoq kutadi, CPU emas) — Whisper bilan parallel
+_GEMINI_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="gemini-stt")
 logger = logging.getLogger("okulist.stt")
 
 # Gemini ishlamasa (kalit, kvota, model nomi), har so'rovda 2,6 s behuda kutilmasin:
@@ -166,7 +169,7 @@ def _gemini_classify_letter(wav_bytes: bytes, vocab_name: str, settings) -> tupl
             "Reply with ONLY a single uppercase Latin letter from {A, O, U, K, L, T, Z, R, N, D}, or UNKNOWN, or NONE if silent/unclear."
         )
 
-    model_name = getattr(settings, "ai_model", "gemini-2.5-flash") or "gemini-2.5-flash"
+    model_name = getattr(settings, "stt_gemini_model", "") or "gemini-2.5-flash-lite"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
     payload = {
         "contents": [
@@ -189,7 +192,7 @@ def _gemini_classify_letter(wav_bytes: bytes, vocab_name: str, settings) -> tupl
         },
     }
     try:
-        resp = httpx.post(url, json=payload, timeout=2.6)
+        resp = httpx.post(url, json=payload, timeout=float(getattr(settings, "stt_gemini_timeout_s", 4.5)))
         if resp.status_code != 200:
             # Kalit URL ichida: uni logga yozmaymiz, faqat status va qisqa javob
             _gemini_record(False, f"HTTP {resp.status_code}: {resp.text[:200]!r}")
@@ -219,7 +222,9 @@ class WhisperTuning:
     """Bitta harf/so'z uchun Whisper sozlamalari (scripts/eval_letter_stt.py bilan o'lchangan).
 
     306 ta TTS namunasida (o'zbek/rus ovozlari, 3 xil tezlik): eski sozlama 58.5% / 2.1 s,
-    shu sozlama 67.0% / 1.4 s. Hotwords foydali, lekin cheklovsiz Whisper ro'yxatni javobga
+    shu sozlama 67.0% / 1.4 s. 15-dekabr: lug'at tuzatishlari ("harfi" -> "ха эр", "буклыша",
+    "Ko'rinmayapti" uchun 2-o'tish) bilan 76.5% -> 82.7%, noto'g'ri harf soni o'zgarmadi (28).
+    beam_size=3 sinaldi: 80.7% va sekinroq — 1 qoldirildi. Hotwords foydali, lekin cheklovsiz Whisper ro'yxatni javobga
     ko'chirib yozardi ("A, O, U," / "бэ, бэ, бэ…"): max_new_tokens va takrorlarni yig'ish buni kesadi.
     """
 
@@ -284,7 +289,9 @@ def _run_whisper_pass(
 def whisper_pass_languages(vocab_name: str, lang_hint: str | None) -> list[str | None]:
     """Whisper qaysi tillarda (tartib bilan) o'tkaziladi. None = avtomatik aniqlash."""
     if vocab_name == "sivtsev":
-        return ["ru"]
+        # 2-o'tish (avto til) faqat 1-o'tish hech narsa topmasa ishlaydi: o'zbekcha "Ko'rinmayapti"
+        # rus rejimida tanilmasdi (o'lchov: 0/6).
+        return ["ru", None]
     if vocab_name == "letters" or lang_hint == "ru":
         return ["ru", None]
     return [None, "en"]
@@ -317,17 +324,30 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | Non
     padded_pcm = np.concatenate([pad, pcm, pad])
 
     settings = get_settings()
+    # Gemini (tarmoq) va Whisper (CPU) PARALLEL ishlaydi. Avval ketma-ket edi: Gemini 2,6 s kutib
+    # xato berardi, keyin Whisper boshlanardi — prodda javob medianasi 5,7 s edi.
+    gemini_future: Future | None = None
     if vocab_name in ("letters", "sivtsev") and getattr(settings, "ai_api_key", "") and gemini_available():
-        wav_for_gemini = _pcm_to_wav_bytes(padded_pcm)
-        gem_label, gem_raw = _gemini_classify_letter(wav_for_gemini, vocab_name, settings)
-        if gem_label is not None:
-            return SttResult(
-                label=gem_label,
-                confidence=0.95,
-                raw_transcript=gem_raw or gem_label,
-                engine="gemini-audio",
-                latency_ms=int((time.perf_counter() - t0) * 1000),
-            )
+        gemini_future = _GEMINI_POOL.submit(
+            _gemini_classify_letter, _pcm_to_wav_bytes(padded_pcm), vocab_name, settings
+        )
+
+    def _gemini_result(wait_s: float) -> SttResult | None:
+        if gemini_future is None:
+            return None
+        try:
+            gem_label, gem_raw = gemini_future.result(timeout=max(0.0, wait_s))
+        except Exception:  # noqa: BLE001 - vaqt tugadi yoki xato: Whisper natijasi qoladi
+            return None
+        if gem_label is None:
+            return None
+        return SttResult(
+            label=gem_label,
+            confidence=0.95,
+            raw_transcript=gem_raw or gem_label,
+            engine="gemini-audio",
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+        )
 
     model = _get_whisper_model()
     hotwords = HOTWORDS_BY_VOCAB.get(vocab_name)
@@ -355,12 +375,21 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | Non
             match = cand_match
             break
 
-    latency_ms = int((time.perf_counter() - t0) * 1000)
-
-    return SttResult(
+    whisper_res = SttResult(
         label=match.label,
         confidence=match.score,
         raw_transcript=transcript,
         engine="whisper-base",
-        latency_ms=latency_ms,
+        latency_ms=int((time.perf_counter() - t0) * 1000),
     )
+    if gemini_future is None:
+        return whisper_res
+    # 1) Gemini allaqachon javob bergan bo'lsa — u aniqroq, kutish yo'q
+    if gemini_future.done():
+        return _gemini_result(0) or whisper_res
+    # 2) Whisper harfni tanigan — darhol qaytaramiz (foydalanuvchi kutmaydi)
+    if whisper_res.label is not None:
+        return whisper_res
+    # 3) Whisper tanimadi — Gemini'ni umumiy muddat tugaguncha kutamiz
+    deadline = t0 + float(getattr(settings, "stt_gemini_timeout_s", 4.5)) + 0.3
+    return _gemini_result(deadline - time.perf_counter()) or whisper_res

@@ -1,5 +1,5 @@
 import { m } from 'framer-motion'
-import { Layers, Leaf, Mic, PlayCircle, Sparkles } from 'lucide-react'
+import { Layers, Leaf, Mic, PlayCircle, ScanEye, Sparkles } from 'lucide-react'
 import type { LangCode } from '../types'
 
 interface TestsHubViewProps {
@@ -13,6 +13,7 @@ interface TestsHubViewProps {
   onStartCombined: () => void
   onStartFullSuite: () => void
   onOpenExercises: () => void
+  onOpenEyeScan: () => void
   onRunJudgeDemo: () => void
 }
 
@@ -27,6 +28,7 @@ export function TestsHubView({
   onStartCombined,
   onStartFullSuite,
   onOpenExercises,
+  onOpenEyeScan,
   onRunJudgeDemo,
 }: TestsHubViewProps) {
   const isRu = lang === 'ru'
@@ -117,33 +119,33 @@ export function TestsHubView({
           </button>
         </m.div>
 
-        {/* Card 3: Ko'zga dam */}
+        {/* Card 3: Ko'z tahlili (rasm orqali) */}
         <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.12 }}
-          className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] p-7"
+          className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] bg-gradient-to-br from-sky-500/8 to-teal-500/10 p-7"
         >
           <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[var(--mint-soft)] text-[var(--primary)]">
-              <Leaf className="h-8 w-8" />
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white text-[var(--accent-sky)] shadow-xs dark:bg-[var(--surface)]">
+              <ScanEye className="h-8 w-8" />
             </div>
             <div>
-              <span className="inline-block rounded-full bg-[var(--mint-soft)] px-3 py-0.5 text-[11px] font-bold text-[var(--primary)]">
-                20-20-20 &amp; Palming
+              <span className="inline-block rounded-full bg-white/85 px-3 py-0.5 text-[11px] font-bold text-[var(--accent-sky)] dark:bg-[var(--surface)]">
+                {isRu ? 'Фото + ИИ' : 'Rasm + AI'}
               </span>
-              <h2 className="mt-2 text-2xl font-extrabold leading-tight">{isRu ? 'Отдых для глаз' : "Ko'zga dam"}</h2>
+              <h2 className="mt-2 text-2xl font-extrabold leading-tight">{isRu ? 'Анализ глаз' : "Ko'z tahlili"}</h2>
               <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
                 {isRu
-                  ? 'Снимите усталость глаз с таймером.'
-                  : "Ko'zlarni dam oldiring va charchoqni kamaytiring."}
+                  ? 'Птоз, косоглазие, покраснение, белесый зрачок.'
+                  : "Ptoz, g'ilaylik, qizarish, qorachiq oqarishi."}
               </p>
             </div>
           </div>
           <button
             type="button"
-            onClick={onOpenExercises}
-            className="mt-6 min-h-[54px] w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] text-[15px] font-bold text-[var(--text)] transition-colors hover:border-[var(--primary)]/40 hover:bg-[var(--mint-soft)]"
+            onClick={onOpenEyeScan}
+            className="glass-cta mt-6 min-h-[54px] w-full rounded-2xl text-[15px] font-bold"
           >
             {isRu ? 'Начать' : 'Boshlash'}
           </button>
@@ -160,7 +162,7 @@ export function TestsHubView({
         <h3 className="text-sm font-extrabold">
           {isRu ? 'Комплексные программы' : "Qo'shimcha kompleks tekshiruvlar"}
         </h3>
-        <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <button
             type="button"
             disabled={!authReady}
@@ -182,6 +184,17 @@ export function TestsHubView({
             <span className="flex items-center gap-2">
               <Sparkles className="h-4 w-4 text-[var(--primary)]" />
               {isRu ? 'Полный (6 тестов)' : "To'liq kompleks (6 ta test)"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenExercises}
+            className="flex min-h-[54px] items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left text-xs font-bold hover:border-[var(--primary)]/50"
+          >
+            <span className="flex items-center gap-2">
+              <Leaf className="h-4 w-4 text-[var(--primary)]" />
+              {isRu ? 'Отдых для глаз' : "Ko'zga dam (20-20-20)"}
             </span>
           </button>
 

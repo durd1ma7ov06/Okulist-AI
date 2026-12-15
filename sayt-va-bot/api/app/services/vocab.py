@@ -135,7 +135,8 @@ def _contains_phrase(norm: str, phrase: str) -> bool:
     return re.search(rf"(?:^| ){re.escape(phrase)}(?: |$)", norm) is not None
 
 
-_GLUED_PREFIXES = ("bukva", "bukv")
+# "Буква ша" -> "буклыша" / "бук воша" (o'lchovda uchragan): bukly-, buklo-, bukvo- ham
+_GLUED_PREFIXES = ("bukva", "bukvo", "bukli", "bukly", "buklo", "bukv")
 _GLUED_SUFFIXES = ("xarfi", "xarfe", "xarf", "harfi", "harfe", "harf", "arfe")
 
 
@@ -151,6 +152,20 @@ def _strip_glued_prefix(token: str) -> str:
             token = token[: -len(suffix)]
             break
     return token
+
+
+# O'zbekcha "harfi" so'zini Whisper ruscha rejimda "ха эр", "х эр", "ха э", "харфи" deb yozadi
+# ("Ze harfi" -> "зэ ха эр"). O'lchov: 306 TTS namunasidagi xatolarning eng katta guruhi shu edi.
+# Faqat HARFDAN KEYIN kelganda olib tashlanadi: yolg'iz "эр" (R harfi) tegilmaydi.
+_HARFI_AFTER_TOKEN = re.compile(r"(?<=\S) (?:xa ?er ?(?:fi|f)?|x ?er(?:fi)?|xa e|xarfi?|xarf)(?= |$)")
+_KORIN_LONG = re.compile(r"^k[ao] r\S* \S+")
+_KORIN_SHORT = re.compile(r"^k[ao] r\S*$")
+_HARFI_GLUED = re.compile(r"^(\S{1,3}?)xa er(?= |$)")
+
+
+def _strip_cyrillic_harfi(norm: str) -> str:
+    norm = _HARFI_GLUED.sub(r"\1", norm)  # "уха эр" -> "u"
+    return _HARFI_AFTER_TOKEN.sub("", norm).strip()
 
 
 def match_letter_command(transcript: str, alphabet: str) -> tuple[str, str] | None:
@@ -176,8 +191,18 @@ def match_letter_command(transcript: str, alphabet: str) -> tuple[str, str] | No
             if _contains_phrase(norm, phrase):
                 return ("control", cmd)
 
+    # O'zbekcha "Ko'rinmayapti" rus rejimida "ка ры ка", "ка ра бэ" bo'lib chiqadi: "К" deb olinmasin.
+    # "ko/ka + r..." va yana so'z — ko'rinmayapti; faqat "ka r" — noaniq (qayta aytilsin).
+    if _KORIN_LONG.match(norm):
+        return ("control", "CANNOT_SEE")
+    if _KORIN_SHORT.match(norm):
+        return None
+    norm = _strip_cyrillic_harfi(norm)
     raw_tokens = [t for t in norm.split(" ") if t and t not in tables.fillers]
     tokens = [t for t in (_strip_glued_prefix(t) for t in raw_tokens) if t and t not in tables.fillers]
+    # "тэ (harfi) тэ" -> "te te": bir harfning takrori — bitta harf
+    if len(tokens) > 1 and len(set(tokens)) == 1:
+        tokens = tokens[:1]
     if not tokens or len(tokens) > 3:
         return None
 

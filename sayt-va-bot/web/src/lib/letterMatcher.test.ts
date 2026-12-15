@@ -11,3 +11,14 @@ describe("Harf tanish (qurilma va server bilan umumiy holatlar)", () => {
     })
   }
 })
+
+describe('"harfi" ning ruscha yozilishi (server bilan bir xil)', () => {
+  const cases: [string, string | null][] = [
+    ['зэ ха эр', 'Z'], ['тэ ха э', 'T'], ['тэ ха эр тэ', 'T'], ['ка х эр', 'K'],
+    ['дэ ха эр дэ', 'D'], ['уха эр', 'U'], ['А ха эр', 'A'], ['эр', 'R'], ['эр ха эр', 'R'],
+  ]
+  it.each(cases)('%s -> %s', (t, exp) => {
+    const r = matchLetterCommand(t, 'latin')
+    expect(r && r.type === 'letter' ? r.letter : null).toBe(exp)
+  })
+})

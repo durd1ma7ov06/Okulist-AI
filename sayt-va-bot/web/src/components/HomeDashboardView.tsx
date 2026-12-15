@@ -16,6 +16,7 @@ import {
   Stethoscope,
   TrendingUp,
   UserCheck,
+  ScanEye,
 } from 'lucide-react'
 import { useState } from 'react'
 import { translations } from '../i18n/translations'
@@ -32,6 +33,7 @@ interface HomeDashboardViewProps {
   onStartLetters: () => void
   onStartColor: () => void
   onOpenExercises: () => void
+  onOpenEyeScan: () => void
   onOpenHistory: () => void
   onOpenAiChat: () => void
   onOpenDoctorChat: () => void
@@ -71,7 +73,7 @@ function ColorDotsEmblem() {
     { x: 32, y: 66, r: 3.5, c: '#fb923c' },
   ]
   return (
-    <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-full border border-amber-500/25 bg-white/95 p-2 shadow-sm dark:bg-[var(--surface)]" aria-hidden="true">
+    <div className="flex h-28 w-28 shrink-0 xl:h-20 xl:w-20 items-center justify-center rounded-full border border-amber-500/25 bg-white/95 p-2 shadow-sm dark:bg-[var(--surface)]" aria-hidden="true">
       <svg viewBox="0 0 78 78" className="h-full w-full">
         {dots.map((d, i) => (
           <circle key={i} cx={d.x} cy={d.y} r={d.r} fill={d.c} opacity="0.93" />
@@ -91,6 +93,7 @@ export function HomeDashboardView({
   onStartLetters,
   onStartColor,
   onOpenExercises,
+  onOpenEyeScan,
   onOpenHistory,
   onOpenAiChat,
   onOpenDoctorChat,
@@ -167,6 +170,11 @@ export function HomeDashboardView({
           <button type="button" disabled={!authReady} onClick={onStartColor} className="glass-panel flex min-h-[70px] w-full items-center gap-3 rounded-[18px] border-amber-500/12 bg-[var(--amber-soft)]/85 px-3.5 py-2.5 text-left transition-transform active:scale-[0.99] disabled:opacity-60">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-white shadow-xs dark:bg-[var(--surface)]"><ThreeColorDotsIcon /></span>
             <span className="min-w-0 flex-1"><span className="block text-[15px] font-extrabold leading-tight">{isRu ? 'Тест цветов' : 'Rang testi'}</span><span className="mt-0.5 block text-xs text-[var(--muted)]">{isRu ? 'Выберите число нажатием' : 'Sonni tanlang'}</span></span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-[var(--muted)]" />
+          </button>
+          <button type="button" onClick={onOpenEyeScan} className="glass-panel flex min-h-[70px] w-full items-center gap-3 rounded-[18px] border-sky-500/12 bg-gradient-to-r from-sky-500/8 to-teal-500/8 px-3.5 py-2.5 text-left transition-transform active:scale-[0.99]">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] bg-white text-[var(--accent-sky)] shadow-xs dark:bg-[var(--surface)]"><ScanEye className="h-5 w-5" /></span>
+            <span className="min-w-0 flex-1"><span className="block text-[15px] font-extrabold leading-tight">{isRu ? 'Анализ глаз' : "Ko‘z tahlili"}</span><span className="mt-0.5 block text-xs text-[var(--muted)]">{isRu ? 'Фото + ИИ: веки, косоглазие, покраснение' : "Rasm + AI: qovoq, g‘ilaylik, qizarish"}</span></span>
             <ChevronRight className="h-5 w-5 shrink-0 text-[var(--muted)]" />
           </button>
           <button type="button" onClick={onOpenExercises} className="glass-panel flex min-h-[70px] w-full items-center gap-3 rounded-[18px] bg-[var(--surface)] px-3.5 py-2.5 text-left transition-transform active:scale-[0.99]">
@@ -248,14 +256,14 @@ export function HomeDashboardView({
         </div>
       </m.div>
 
-      {/* Primary Two Screening Cards: Harf testi (Og'zaki) & Rang testi (Bosish) */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+      {/* Uchta asosiy bo'lim: Harf testi, Rang testi, Ko'z tahlili */}
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
         {/* Card 1: Harf testi */}
         <m.div
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.04 }}
-          className="glass-panel card-interactive flex min-h-[214px] items-center justify-between gap-5 rounded-[26px] p-7 sm:p-8"
+          className="glass-panel card-interactive flex min-h-[214px] items-center justify-between gap-4 rounded-[26px] p-7 sm:p-8 xl:p-6"
         >
           <div className="flex min-w-0 flex-1 flex-col items-start">
             <span className="rounded-full bg-[var(--mint-soft)] px-3.5 py-1 text-xs font-bold text-[var(--primary)]">
@@ -271,13 +279,13 @@ export function HomeDashboardView({
               type="button"
               disabled={!authReady}
               onClick={onStartLetters}
-              className="glass-cta mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-xl px-6 text-[15px] font-bold disabled:opacity-60"
+              className="glass-cta mt-5 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl px-5 text-[15px] font-bold disabled:opacity-60"
             >
               <Play className="h-4 w-4 fill-current" />
               {isRu ? 'Начать тест' : 'Testni boshlash'}
             </button>
           </div>
-          <div className="relative flex h-28 w-28 shrink-0 items-center justify-center rounded-full bg-[var(--mint-soft)]/75 text-[var(--primary)]">
+          <div className="relative flex h-28 w-28 shrink-0 xl:h-20 xl:w-20 items-center justify-center rounded-full bg-[var(--mint-soft)]/75 text-[var(--primary)]">
             <span aria-hidden="true" className="mic-pulse-ring absolute inset-2 rounded-full bg-[var(--primary)]/20" />
             <div className="relative z-10 flex h-20 w-20 items-center justify-center rounded-full bg-[var(--primary)]/12">
               <div className="flex h-13 w-13 items-center justify-center rounded-full bg-white shadow-xs dark:bg-[var(--surface)]">
@@ -292,12 +300,12 @@ export function HomeDashboardView({
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.25, delay: 0.08 }}
-          className="glass-panel card-interactive flex min-h-[214px] items-center justify-between gap-5 rounded-[26px] bg-gradient-to-br from-[var(--surface)] to-[var(--amber-soft)]/55 p-7 sm:p-8"
+          className="glass-panel card-interactive flex min-h-[214px] items-center justify-between gap-5 rounded-[26px] bg-gradient-to-br from-[var(--surface)] to-[var(--amber-soft)]/55 p-7 sm:p-8 xl:p-6"
         >
           <div className="flex min-w-0 flex-1 flex-col items-start">
             <span className="inline-flex items-center gap-1 rounded-full bg-[var(--amber-soft)] px-3.5 py-1 text-xs font-bold text-[var(--warn)]">
               <Palette className="h-3.5 w-3.5" />
-              {isRu ? 'Нажатие' : 'Sonni bosib tanlash'}
+              {isRu ? 'Нажатие' : 'Bosib tanlash'}
             </span>
             <h2 className="mt-3 text-2xl font-extrabold sm:text-[26px]">
               {isRu ? 'Тест цветов' : 'Rang testi'}
@@ -309,13 +317,46 @@ export function HomeDashboardView({
               type="button"
               disabled={!authReady}
               onClick={onStartColor}
-              className="glass-cta mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-xl px-6 text-[15px] font-bold disabled:opacity-60"
+              className="glass-cta mt-5 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl px-5 text-[15px] font-bold disabled:opacity-60"
             >
               <Play className="h-4 w-4 fill-current" />
               {isRu ? 'Начать тест' : 'Testni boshlash'}
             </button>
           </div>
           <ColorDotsEmblem />
+        </m.div>
+
+        {/* Card 3: Ko'z tahlili */}
+        <m.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, delay: 0.12 }}
+          className="glass-panel card-interactive flex min-h-[214px] items-center justify-between gap-5 rounded-[26px] bg-gradient-to-br from-[var(--surface)] to-sky-500/10 p-7 sm:p-8 xl:p-6 md:col-span-2 xl:col-span-1"
+        >
+          <div className="flex min-w-0 flex-1 flex-col items-start">
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/12 px-3.5 py-1 text-xs font-bold text-[var(--accent-sky)]">
+              <Sparkles className="h-3.5 w-3.5" />
+              {isRu ? 'Фото + ИИ' : 'Rasm + AI'}
+            </span>
+            <h2 className="mt-3 text-2xl font-extrabold sm:text-[26px]">
+              {isRu ? 'Анализ глаз' : "Ko'z tahlili"}
+            </h2>
+            <p className="mt-1 text-[15px] text-[var(--muted)]">
+              {isRu ? 'Веки, косоглазие, покраснение' : "Qovoq, g'ilaylik, qizarish"}
+            </p>
+            <button
+              type="button"
+              onClick={onOpenEyeScan}
+              className="glass-cta mt-5 inline-flex min-h-[48px] items-center gap-2 whitespace-nowrap rounded-xl px-5 text-[15px] font-bold"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              {isRu ? 'Начать анализ' : 'Tahlilni boshlash'}
+            </button>
+          </div>
+          <div className="relative flex h-28 w-28 shrink-0 xl:h-20 xl:w-20 items-center justify-center rounded-full bg-sky-500/10 text-[var(--accent-sky)]">
+            <span aria-hidden="true" className="absolute inset-3 rounded-full border-2 border-dashed border-sky-500/30" />
+            <ScanEye className="relative h-12 w-12 xl:h-9 xl:w-9" />
+          </div>
         </m.div>
       </div>
 

@@ -83,7 +83,8 @@ function containsPhrase(norm: string, phrase: string): boolean {
   return ` ${norm} `.includes(` ${phrase} `)
 }
 
-const GLUED_PREFIXES = ['bukva', 'bukv']
+// "Буква ша" -> "буклыша" / "бук воша" (o'lchovda uchragan)
+const GLUED_PREFIXES = ['bukva', 'bukvo', 'bukli', 'bukly', 'buklo', 'bukv']
 const GLUED_SUFFIXES = ['xarfi', 'xarfe', 'xarf', 'harfi', 'harfe', 'harf', 'arfe']
 
 /** Whisper "буква ка" / "U harfi" ni bitta so'z qilib yozadi: "bukvaka" -> "ka", "uxarfe" -> "u". */
@@ -103,6 +104,19 @@ function stripGluedPrefix(token: string): string {
   return token
 }
 
+/**
+ * O'zbekcha "harfi" Whisper'da ruscha "ха эр", "х эр", "ха э", "харфи" bo'lib chiqadi ("Ze harfi" -> "зэ ха эр").
+ * Faqat harfdan keyin olib tashlanadi — yolg'iz "эр" (R) tegilmaydi. Server (vocab.py) bilan bir xil qoida.
+ */
+const HARFI_AFTER_TOKEN = /(?<=\S) (?:xa ?er ?(?:fi|f)?|x ?er(?:fi)?|xa e|xarfi?|xarf)(?= |$)/g
+const KORIN_LONG = /^k[ao] r\S* \S+/
+const KORIN_SHORT = /^k[ao] r\S*$/
+const HARFI_GLUED = /^(\S{1,3}?)xa er(?= |$)/
+
+function stripCyrillicHarfi(norm: string): string {
+  return norm.replace(HARFI_GLUED, '$1').replace(HARFI_AFTER_TOKEN, '').trim()
+}
+
 export function matchLetterCommand(
   rawTranscript: string,
   alphabet: LetterAlphabet = 'latin',
@@ -117,11 +131,16 @@ export function matchLetterCommand(
     if (phrases.some((p) => containsPhrase(norm, p))) return { type: 'control', command }
   }
 
-  const tokens = norm
+  // O'zbekcha "Ko'rinmayapti" rus rejimida "ка ры ка" bo'lib chiqadi: "К" deb olinmasin (server bilan bir xil)
+  if (KORIN_LONG.test(norm)) return { type: 'control', command: 'CANNOT_SEE' }
+  if (KORIN_SHORT.test(norm)) return null
+  let tokens = stripCyrillicHarfi(norm)
     .split(' ')
     .filter((t) => t && !FILLERS.has(t))
     .map(stripGluedPrefix)
     .filter((t) => t && !FILLERS.has(t))
+  // "тэ (harfi) тэ" -> bitta harf
+  if (tokens.length > 1 && new Set(tokens).size === 1) tokens = tokens.slice(0, 1)
   if (tokens.length === 0 || tokens.length > 3) return null
 
   // Boshqaruv so'zlari biroz buzilgan holda ("belmayma" ~ "bilmayman"): faqat uzun so'zlar, <= 2 tahrir

@@ -122,6 +122,21 @@ export function EyeCoverGuardBanner({
                 {isRu ? `цель ${targetDistanceCm} см` : `maqsad ${targetDistanceCm} sm`}
               </span>
             )}
+            {reading.status !== 'unavailable' && reading.status !== 'initializing' && reading.status !== 'no_face' && (
+              <span
+                className={`rounded-full px-2.5 py-0.5 ${
+                  reading.calibrated
+                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-sky-500/15 text-sky-800 dark:text-sky-300'
+                }`}
+              >
+                {reading.calibrated
+                  ? isRu ? '✓ Калибровка готова' : '✓ Kalibrlandi'
+                  : isRu
+                    ? 'Сначала 1 сек. смотрите в камеру обоими глазами'
+                    : 'Avval 1 soniya ikkala ko‘z bilan kameraga qarang'}
+              </span>
+            )}
             {reading.distanceCm !== null && !distOk && (
               <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-amber-800 dark:text-amber-300">
                 {distDelta > 0

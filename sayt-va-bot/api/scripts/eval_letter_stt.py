@@ -115,6 +115,7 @@ def main() -> None:
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--no-hotwords", action="store_true", help="Whisper hotwords ni o'chirib solishtirish")
     parser.add_argument("--max-tokens", type=int, default=None)
+    parser.add_argument("--beam", type=int, default=None, help="Whisper beam_size (1 = greedy)")
     parser.add_argument("--langs", help="lotin harflari uchun Whisper tillari, masalan 'auto,en' yoki 'ru,auto'")
     parser.add_argument("--vocab-module", help="solishtirish uchun boshqa vocab.py (masalan eski versiya)")
     args = parser.parse_args()
@@ -126,6 +127,8 @@ def main() -> None:
         stt_cfg.TUNING.use_hotwords = False
     if args.max_tokens is not None:
         stt_cfg.TUNING.max_new_tokens = args.max_tokens
+    if args.beam is not None:
+        stt_cfg.TUNING.beam_size = args.beam
     print(f"Sozlama: {stt_cfg.TUNING}")
     if args.langs:
         import app.services.stt as stt_mod
