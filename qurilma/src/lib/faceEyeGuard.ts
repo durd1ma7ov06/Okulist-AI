@@ -71,7 +71,12 @@ export function nextCropRegion(
   videoW: number,
   videoH: number,
   missCount: number,
+  /** Yuz yaqinda (~1 s ichida) ko'rilgan bo'lsa: kesim joyida qoladi, qidiruvga sakramaydi */
+  holdPrev = false,
 ): CropRegion {
+  // Kaft ko'zni yopganda yoki bosh burilganda yuz bir lahza yo'qolishi mumkin — kesim sakrasa,
+  // keyingi kadrlarda yuz yana kichik ko'rinib, "pauza" uzayadi. Shuning uchun avval kutamiz.
+  if (!face && prev && holdPrev) return prev
   const full = Math.min(videoW, videoH)
   // O'lcham chegaralanganda ham markaz saqlanadi (aks holda kesim yuzdan surilib ketadi)
   const clamp = (c: CropRegion): CropRegion => {

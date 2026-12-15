@@ -10,6 +10,9 @@ import {
 } from '../lib/faceEyeGuard'
 import { acquireCameraStream } from '../lib/media'
 
+/** Yuz yo'qolganda ko'z kesimi shuncha vaqt joyida qoladi (keyin odatdagi qidiruv) */
+const EYE_CROP_HOLD_MS = 1000
+
 interface UseFaceEyeGuardOptions {
   enabled: boolean
   requiredCoveredEye: 'OD' | 'OS'
@@ -48,6 +51,7 @@ export function useFaceEyeGuard({
 
     let cancelled = false
     let timerId: number | null = null
+    let lastFaceAt: number | null = null
 
     // Tahlil yuz atrofidan kesilgan kvadratda bajariladi (1,5 m da ko'z butun kadrda 2–3 px edi)
     const CROP_CANVAS_PX = 320
@@ -107,7 +111,10 @@ export function useFaceEyeGuard({
                 }
               : null
             missCount = face ? 0 : missCount + 1
-            crop = nextCropRegion(crop, face, vw, vh, missCount)
+            const tNow = performance.now()
+            if (face) lastFaceAt = tNow
+            const holdPrev = lastFaceAt !== null && tNow - lastFaceAt < EYE_CROP_HOLD_MS
+            crop = nextCropRegion(crop, face, vw, vh, missCount, holdPrev)
             setReading(next)
           } catch {
             // ignore transient frame errors
