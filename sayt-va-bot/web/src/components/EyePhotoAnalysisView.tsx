@@ -12,17 +12,28 @@ import {
   RefreshCw,
   ScanEye,
   ShieldCheck,
+  Sparkles,
   Stethoscope,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { analyzeEyesWithAi, getEyeScanStatus, hasAuthToken, postValidationRecords } from '../lib/api'
+import { getValidationParticipant } from './ValidationView'
+import {
+  mergeFindings,
+  mergedOverall,
+  type AiSign,
+  type EyeAiResult,
+  type MergedFinding,
+} from '../lib/eyeAiMerge'
 import {
   analyzeFrame,
   combineFrames,
-  overallLevel,
   type EyeMeasure,
   type EyePhotoReport,
+  poseFromMatrix,
   type Finding,
   type FindingLevel,
+  type HeadPose,
   type Pt,
   type QualityIssue,
   type Side,
@@ -95,8 +106,8 @@ const FINDING_TEXT: Record<
     detail: (f, ru) =>
       f.method === 'reflex'
         ? ru
-          ? `Тест Гиршберга: блик на роговице различается на ${f.values.diff} мм (≈${f.values.deg}°)`
-          : `Hirschberg testi: shox pardadagi yorug'lik aksi ${f.values.diff} mm farq qildi (≈${f.values.deg}°)`
+          ? `Тест Гиршберга: блик на роговице различается на ${f.values.diff} мм (≈${f.values.deg}Δ, призменных диоптрий)`
+          : `Hirschberg testi: shox pardadagi yorug'lik aksi ${f.values.diff} mm farq qildi (≈${f.values.deg}Δ, prizma dioptriyasi)`
         : ru
           ? `Блик не найден — по положению радужки: разница ${f.values.diff} мм`
           : `Yorug'lik aksi topilmadi — iris holati bo'yicha: farq ${f.values.diff} mm`,
@@ -153,8 +164,71 @@ const QUALITY_TEXT: Record<QualityIssue['id'], Txt> = {
   blurry: { uz: 'Rasm xira — telefonni qimirlatmang', ru: 'Размыто — держите телефон неподвижно' },
   tilted: { uz: "Boshni to'g'ri tuting (qiyshaytirmang)", ru: 'Держите голову ровно' },
   turned: { uz: "Kameraga to'g'ridan qarang (boshni burmang)", ru: 'Смотрите прямо, не поворачивайте голову' },
+  head_pitch: { uz: "Boshni egmang: telefon ko'z balandligida bo'lsin", ru: 'Не наклоняйте голову: телефон на уровне глаз' },
   eyes_closed: { uz: "Ko'zlarni odatdagidek oching", ru: 'Откройте глаза как обычно' },
   not_looking: { uz: 'Kamera linzasiga qarang', ru: 'Смотрите в объектив камеры' },
+}
+
+/** Faqat AI ko'ra oladigan belgilar (telefon o'lchovi ularni hisoblamaydi). */
+const AI_ONLY_TEXT: Record<string, { title: Txt; borderline: Txt; attention: Txt }> = {
+  subconjunctival_hemorrhage: {
+    title: { uz: "Ko'z oqiga qon quyilishi", ru: 'Кровоизлияние под конъюнктиву' },
+    borderline: { uz: "Ko'z oqida qizil dog' bo'lishi mumkin.", ru: 'Возможно красное пятно на склере.' },
+    attention: {
+      uz: "Ko'z oqida qizil dog' ko'rinmoqda. Odatda 1–2 haftada o'tadi, lekin og'riq, jarohat yoki ko'rish pasaysa — shifokorga.",
+      ru: 'На склере видно красное пятно. Обычно проходит за 1–2 недели, но при боли, травме или снижении зрения — к врачу.',
+    },
+  },
+  eyelid_swelling: {
+    title: { uz: 'Qovoq shishi', ru: 'Отёк века' },
+    borderline: { uz: "Qovoq biroz shishgan bo'lishi mumkin.", ru: 'Веко, возможно, слегка отёчно.' },
+    attention: { uz: "Qovoq shishgan ko'rinadi — shifokorga ko'rsating.", ru: 'Веко отёчно — покажитесь врачу.' },
+  },
+  eyelid_lesion: {
+    title: { uz: "Qovoqdagi bo'rtma (arpacha va b.)", ru: 'Образование на веке (ячмень и др.)' },
+    borderline: { uz: "Qovoq chetida kichik bo'rtma bo'lishi mumkin.", ru: 'Возможно небольшое образование на краю века.' },
+    attention: {
+      uz: "Qovoqda bo'rtma ko'rinmoqda (arpacha, xalazion yoki boshqa). Okulistga ko'rsating.",
+      ru: 'На веке видно образование (ячмень, халязион или другое). Покажитесь офтальмологу.',
+    },
+  },
+  discharge: {
+    title: { uz: 'Ajralma (yiring)', ru: 'Выделения' },
+    borderline: { uz: "Ko'z burchagida ajralma bo'lishi mumkin.", ru: 'Возможны выделения в уголке глаза.' },
+    attention: { uz: "Ko'zda ajralma ko'rinmoqda — infeksiya belgisi bo'lishi mumkin. Shifokorga.", ru: 'Видны выделения — возможный признак инфекции. К врачу.' },
+  },
+  pterygium: {
+    title: { uz: 'Pterigium (ko\'z oqidan o\'sma)', ru: 'Птеригиум' },
+    borderline: { uz: "Ko'z oqidan shox pardaga o'sgan to'qima bo'lishi mumkin.", ru: 'Возможно разрастание ткани со склеры на роговицу.' },
+    attention: {
+      uz: "Ko'z oqidan shox pardaga o'sgan to'qima ko'rinmoqda. Quyosh va changdan saqlaning, okulistga ko'rsating.",
+      ru: 'Видно разрастание ткани на роговицу. Берегите глаза от солнца и пыли, покажитесь офтальмологу.',
+    },
+  },
+}
+
+const AGREEMENT_TEXT: Record<MergedFinding['agreement'], Txt> = {
+  agree: { uz: 'Telefon o\'lchovi va AI mos', ru: 'Измерение и ИИ совпали' },
+  disagree: { uz: "Telefon va AI farq qildi — qayta oling yoki okulistga ko'rsating", ru: 'Измерение и ИИ разошлись — переснимите или покажитесь врачу' },
+  phone_only: { uz: "Telefon o'lchovi", ru: 'Измерение на телефоне' },
+  ai_only: { uz: 'AI kuzatuvi', ru: 'Наблюдение ИИ' },
+}
+
+const URGENCY_TEXT: Record<EyeAiResult['urgency'], Txt> = {
+  none: { uz: 'Shoshilinch belgi yo\'q', ru: 'Срочных признаков нет' },
+  routine: { uz: "Navbatdagi ko'rikda aytib o'ting", ru: 'Упомяните на плановом осмотре' },
+  soon: { uz: "Yaqin kunlarda okulistga ko'rining", ru: 'Покажитесь офтальмологу в ближайшие дни' },
+  urgent: { uz: 'Bugunoq shifokorga murojaat qiling', ru: 'Обратитесь к врачу сегодня' },
+}
+
+function aiSignText(s: AiSign | undefined, ru: boolean): string {
+  if (!s) return '—'
+  return {
+    absent: ru ? 'нет' : "yo'q",
+    possible: ru ? 'возможно' : "bo'lishi mumkin",
+    present: ru ? 'есть' : 'bor',
+    unclear: ru ? 'неясно' : 'noaniq',
+  }[s]
 }
 
 const LEVEL_STYLE: Record<FindingLevel, { chip: string; ring: string; icon: typeof CheckCircle2 }> = {
@@ -178,6 +252,7 @@ function levelLabel(level: FindingLevel, ru: boolean): string {
 interface Capture {
   canvas: HTMLCanvasElement
   landmarks: Pt[]
+  pose?: HeadPose
 }
 
 function grabFrame(src: CanvasImageSource, w: number, h: number): HTMLCanvasElement {
@@ -188,17 +263,38 @@ function grabFrame(src: CanvasImageSource, w: number, h: number): HTMLCanvasElem
   return c
 }
 
-async function detect(canvas: HTMLCanvasElement): Promise<Pt[] | null> {
+async function detect(canvas: HTMLCanvasElement): Promise<{ landmarks: Pt[]; pose?: HeadPose } | null> {
   const lm = await getSharedFaceLandmarker()
   const res = lm.detectForVideo(canvas, performance.now())
   const pts = res.faceLandmarks?.[0]
-  return pts && pts.length >= 478 ? pts.map((p) => ({ x: p.x, y: p.y })) : null
+  if (!pts || pts.length < 478) return null
+  const matrix = res.facialTransformationMatrixes?.[0]?.data
+  return {
+    landmarks: pts.map((p) => ({ x: p.x, y: p.y })),
+    pose: matrix && matrix.length >= 16 ? poseFromMatrix(matrix) : undefined,
+  }
 }
 
 function analyzeCapture(cap: Capture): EyePhotoReport | null {
   const ctx = cap.canvas.getContext('2d', { willReadFrequently: true })!
   const px = ctx.getImageData(0, 0, cap.canvas.width, cap.canvas.height)
-  return analyzeFrame(px, cap.landmarks)
+  return analyzeFrame(px, cap.landmarks, cap.pose)
+}
+
+/** AI uchun bitta ko'zning toza (chiziqsiz) kesimi: JPEG base64, ~20–40 KB. */
+function cropEyeJpeg(source: HTMLCanvasElement, eye: EyeMeasure): string {
+  const pts = [...eye.upperLid, ...eye.lowerLid]
+  const xs = pts.map((p) => p.x)
+  const ys = pts.map((p) => p.y)
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2
+  const w = (Math.max(...xs) - Math.min(...xs)) * 1.8
+  const h = w * 0.7
+  const c = document.createElement('canvas')
+  c.width = 448
+  c.height = Math.round(448 * 0.7)
+  c.getContext('2d')!.drawImage(source, cx - w / 2, cy - h / 2, w, h, 0, 0, c.width, c.height)
+  return c.toDataURL('image/jpeg', 0.88).split(',')[1]
 }
 
 // ───────────────────────── ko'z kesimi ─────────────────────────
@@ -279,6 +375,87 @@ function EyeCrop({ source, eye, label }: { source: HTMLCanvasElement; eye: EyeMe
   )
 }
 
+// ───────────────────────── validatsiya: haqiqiy holat ─────────────────────────
+
+const TRUTH_SIGNS: { id: 'ptosis' | 'alignment' | 'redness' | 'pupil' | 'yellow'; ai: string; title: Txt }[] = [
+  { id: 'ptosis', ai: 'ptosis', title: { uz: 'Ptoz (qovoq tushgan)', ru: 'Птоз' } },
+  { id: 'alignment', ai: 'misalignment', title: { uz: "G'ilaylik", ru: 'Косоглазие' } },
+  { id: 'redness', ai: 'redness', title: { uz: "Ko'z oqi qizargan", ru: 'Покраснение' } },
+  { id: 'pupil', ai: 'pupil_opacity', title: { uz: 'Qorachiq xira/oq', ru: 'Помутнение зрачка' } },
+  { id: 'yellow', ai: 'yellow_sclera', title: { uz: "Ko'z oqi sariq", ru: 'Желтизна склеры' } },
+]
+
+function aiLevelForSign(ai: EyeAiResult | null, key: string): string | undefined {
+  if (!ai || !ai.image_usable) return undefined
+  if (key === 'misalignment') return ai.misalignment
+  const order = ['unclear', 'absent', 'possible', 'present']
+  const a = ai.OD[key as keyof EyeAiResult['OD']]
+  const b = ai.OS[key as keyof EyeAiResult['OS']]
+  return order.indexOf(a) >= order.indexOf(b) ? a : b
+}
+
+function TruthPanel({ participant, report, ai, ru }: { participant: string; report: EyePhotoReport; ai: EyeAiResult | null; ru: boolean }) {
+  const [truth, setTruth] = useState<Record<string, boolean | undefined>>({})
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [err, setErr] = useState('')
+  const complete = TRUTH_SIGNS.every((s) => truth[s.id] !== undefined)
+  const save = async () => {
+    setState('saving')
+    try {
+      const phone = Object.fromEntries(TRUTH_SIGNS.map((s) => [s.id, report.findings.find((f) => f.id === s.id)?.level ?? 'unknown']))
+      const aiLevels = ai?.image_usable ? Object.fromEntries(TRUTH_SIGNS.map((s) => [s.id, aiLevelForSign(ai, s.ai) ?? 'unclear'])) : null
+      await postValidationRecords(participant, [
+        { kind: 'eye_scan', payload: { phone, ai: aiLevels, truth, quality: report.quality.map((q) => q.id), frames: report.framesUsed ?? 1 } },
+      ])
+      setState('saved')
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+      setState('error')
+    }
+  }
+  return (
+    <div className="glass-panel rounded-[22px] border-2 border-dashed border-[var(--primary)]/35 p-5">
+      <h3 className="font-extrabold">{ru ? `Проверяющий: истинное состояние (${participant})` : `Tekshiruvchi: haqiqiy holat (${participant})`}</h3>
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        {ru
+          ? 'Отметьте по собственному осмотру глаза, не глядя на результат выше. Это нужно для расчёта точности.'
+          : "Yuqoridagi natijaga qaramasdan, ko'zni o'zingiz ko'rib belgilang. Aniqlik foizi shundan hisoblanadi."}
+      </p>
+      <div className="mt-3 grid gap-2">
+        {TRUTH_SIGNS.map((s) => (
+          <div key={s.id} className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg)] px-3 py-2">
+            <span className="text-sm font-semibold">{ru ? s.title.ru : s.title.uz}</span>
+            <div className="flex gap-1.5">
+              {[true, false].map((val) => (
+                <button
+                  key={String(val)}
+                  type="button"
+                  disabled={state === 'saved'}
+                  onClick={() => setTruth((t) => ({ ...t, [s.id]: val }))}
+                  className={`min-h-[44px] min-w-[64px] rounded-xl border px-3 text-sm font-bold ${
+                    truth[s.id] === val ? 'border-[var(--primary)] bg-[var(--primary)] text-white' : 'border-[var(--border)] bg-[var(--surface)]'
+                  }`}
+                >
+                  {val ? (ru ? 'Есть' : 'Bor') : ru ? 'Нет' : "Yo'q"}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <button
+        type="button"
+        disabled={!complete || state === 'saving' || state === 'saved'}
+        onClick={() => void save()}
+        className="glass-cta mt-3 min-h-[48px] w-full rounded-xl text-sm font-bold disabled:opacity-50"
+      >
+        {state === 'saved' ? (ru ? 'Сохранено ✓' : 'Saqlandi ✓') : state === 'saving' ? '…' : ru ? 'Сохранить для расчёта точности' : 'Aniqlik hisobi uchun saqlash'}
+      </button>
+      {state === 'error' && <p className="mt-2 text-sm text-[var(--bad)]">{err}</p>}
+    </div>
+  )
+}
+
 // ───────────────────────── asosiy ko'rinish ─────────────────────────
 
 export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDoctorChat }: Props) {
@@ -308,6 +485,58 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
 
   useEffect(() => stopCamera, [stopCamera])
 
+  // ── AI ikkinchi fikri ──
+  const [aiAvailable, setAiAvailable] = useState(false)
+  const [aiState, setAiState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
+  const [aiResult, setAiResult] = useState<EyeAiResult | null>(null)
+  const [aiError, setAiError] = useState('')
+  const [aiConsent, setAiConsent] = useState(false)
+  const [scanId, setScanId] = useState(0)
+  const [validationParticipant] = useState(() => (hasAuthToken() ? getValidationParticipant() : null))
+
+  useEffect(() => {
+    getEyeScanStatus()
+      .then((s) => setAiAvailable(Boolean(s.ai_available)))
+      .catch(() => setAiAvailable(false))
+  }, [])
+
+  const resetAi = useCallback(() => {
+    setAiState('idle')
+    setAiResult(null)
+    setAiError('')
+  }, [])
+
+  const runAi = useCallback(async () => {
+    if (!report || !bestCanvas || !aiConsent) return
+    setAiState('loading')
+    setAiError('')
+    const { OD, OS } = report.eyes
+    const align = report.findings.find((f) => f.id === 'alignment')
+    const r1 = (v: number) => Math.round(v * 10) / 10
+    try {
+      const res = await analyzeEyesWithAi({
+        od_image: cropEyeJpeg(bestCanvas, OD),
+        os_image: cropEyeJpeg(bestCanvas, OS),
+        metrics: {
+          mrd1_od: r1(OD.mrd1),
+          mrd1_os: r1(OS.mrd1),
+          mrd2_od: r1(OD.mrd2),
+          mrd2_os: r1(OS.mrd2),
+          redness_od: r1(OD.scleraA),
+          redness_os: r1(OS.scleraA),
+          align_mm: align?.values.diff ?? 0,
+          align_method: align?.method ?? 'iris',
+        },
+        consent: true,
+      })
+      setAiResult(res)
+      setAiState('done')
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : String(e))
+      setAiState('error')
+    }
+  }, [aiConsent, bestCanvas, report])
+
   const finish = useCallback((caps: Capture[]) => {
     const reports: EyePhotoReport[] = []
     const used: Capture[] = []
@@ -326,8 +555,10 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
     }
     setReport(combined.report)
     setBestCanvas(used[combined.bestIndex].canvas)
+    setScanId((n) => n + 1)
+    resetAi()
     setStage('result')
-  }, [ru])
+  }, [resetAi, ru])
 
   const burstCapture = useCallback(async () => {
     const v = videoRef.current
@@ -338,8 +569,8 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
     try {
       for (let i = 0; i < BURST_FRAMES; i++) {
         const canvas = grabFrame(v, v.videoWidth, v.videoHeight)
-        const landmarks = await detect(canvas)
-        if (landmarks) caps.push({ canvas, landmarks })
+        const det = await detect(canvas)
+        if (det) caps.push({ canvas, ...det })
         await new Promise((r) => setTimeout(r, BURST_GAP_MS))
       }
     } finally {
@@ -355,10 +586,10 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
     if (v.readyState >= 2 && !busyRef.current) {
       try {
         const canvas = grabFrame(v, v.videoWidth, v.videoHeight)
-        const landmarks = await detect(canvas)
+        const det = await detect(canvas)
         let issues: QualityIssue[] = [{ id: 'no_face' }]
-        if (landmarks) {
-          const r = analyzeCapture({ canvas, landmarks })
+        if (det) {
+          const r = analyzeCapture({ canvas, ...det })
           if (r) issues = r.quality
         }
         setLiveIssues(issues)
@@ -432,8 +663,8 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
         const scale = Math.min(1, 1920 / Math.max(bmp.width, bmp.height))
         const canvas = grabFrame(bmp, Math.round(bmp.width * scale), Math.round(bmp.height * scale))
         bmp.close()
-        const landmarks = await detect(canvas)
-        finish(landmarks ? [{ canvas, landmarks }] : [])
+        const det = await detect(canvas)
+        finish(det ? [{ canvas, ...det }] : [])
       } catch (e) {
         console.warn('[eyePhoto] rasm xatosi', e)
         setError(ru ? 'Не удалось открыть фото.' : "Rasmni ochib bo'lmadi.")
@@ -443,12 +674,12 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
     [finish, ru, stopCamera],
   )
 
-  const overall = report ? overallLevel(report.findings) : 'unknown'
-  const sorted = report
-    ? [...report.findings]
-        .filter((f) => !(f.id === 'retraction' && f.level === 'ok'))
-        .sort((a, b) => ['attention', 'borderline', 'unknown', 'ok'].indexOf(a.level) - ['attention', 'borderline', 'unknown', 'ok'].indexOf(b.level))
-    : []
+  const merged = report ? mergeFindings(report.findings, aiState === 'done' ? aiResult : null) : []
+  const overall = report ? mergedOverall(merged, aiState === 'done' ? aiResult : null) : 'unknown'
+  const RANK = ['attention', 'borderline', 'unknown', 'ok']
+  const sorted = merged
+    .filter((f) => !(f.id === 'retraction' && f.level === 'ok'))
+    .sort((a, b) => RANK.indexOf(a.level) - RANK.indexOf(b.level))
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
@@ -539,8 +770,8 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
               <ShieldCheck className="h-5 w-5 shrink-0 text-[var(--primary)]" />
               <p className="text-[var(--muted)]">
                 {ru
-                  ? 'Фото анализируется только на вашем устройстве и никуда не отправляется.'
-                  : "Rasm faqat qurilmangizda tahlil qilinadi va hech qayerga yuborilmaydi."}
+                  ? 'Измерения делаются на вашем устройстве. Второе мнение ИИ — только с вашего согласия, снимки не сохраняются.'
+                  : "O'lchovlar qurilmangizda bajariladi. AI ikkinchi fikri faqat roziligingiz bilan, rasmlar saqlanmaydi."}
               </p>
             </div>
           </div>
@@ -674,6 +905,8 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
               </h2>
               <p className="mt-1 text-sm text-[var(--muted)]">
                 {ru ? `Качество снимка: ${report.confidence}%` : `Rasm sifati: ${report.confidence}%`}
+                {report.framesUsed && report.framesUsed > 1 ? (ru ? ` · кадров: ${report.framesUsed}` : ` · kadrlar: ${report.framesUsed}`) : ''}
+                {report.pose ? (ru ? ` · наклон головы ${Math.abs(Math.round(report.pose.pitch))}°` : ` · bosh egilishi ${Math.abs(Math.round(report.pose.pitch))}°`) : ''}
                 {' · '}
                 {ru ? 'Это скрининг, а не диагноз.' : 'Bu skrining, tashxis emas.'}
               </p>
@@ -707,12 +940,108 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
               : "Ko'k doira — iris, firuza chiziqlar — qovoqlar, sariq — MRD1/MRD2, qizil doira — shox pardadagi yorug'lik aksi."}
           </p>
 
+          {aiAvailable && (
+            <div className="glass-panel rounded-[22px] border border-sky-500/20 bg-gradient-to-br from-sky-500/6 to-teal-500/6 p-5">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/12 text-[var(--accent-sky)]">
+                  {aiState === 'loading' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Sparkles className="h-5 w-5" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-extrabold">{ru ? 'Второе мнение ИИ' : 'AI ikkinchi fikri'}</h3>
+                  {(aiState === 'idle' || aiState === 'error') && (
+                    <>
+                      <p className="mt-1 text-sm text-[var(--muted)]">
+                        {ru
+                          ? 'ИИ (Google Gemini) посмотрит на снимки глаз и сверит их с измерениями телефона: так видно, где результат надёжен, а где нет. Также ищет ячмень, кровоизлияние, птеригиум, выделения.'
+                          : "AI (Google Gemini) ko'z rasmlariga qarab, telefon o'lchovlari bilan solishtiradi: natija qayerda ishonchli, qayerda noaniq ekani ko'rinadi. Arpacha, qon quyilishi, pterigium va ajralmani ham qidiradi."}
+                      </p>
+                      <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={aiConsent}
+                          onChange={(e) => setAiConsent(e.target.checked)}
+                          className="mt-0.5 h-4.5 w-4.5 shrink-0 accent-[var(--primary)]"
+                        />
+                        <span>
+                          {ru
+                            ? 'Согласен(на) отправить два обрезанных снимка глаз для анализа. Снимки не сохраняются.'
+                            : "Ikki ko'zning kesilgan rasmini tahlilga yuborishga roziman. Rasmlar saqlanmaydi."}
+                        </span>
+                      </label>
+                      {aiState === 'error' && (
+                        <p role="alert" className="mt-2 text-sm text-[var(--bad)]">
+                          {aiError || (ru ? 'ИИ не ответил.' : 'AI javob bermadi.')}{' '}
+                          {ru ? 'Результат телефона остаётся в силе.' : "Telefon natijasi o'z kuchida."}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        disabled={!aiConsent}
+                        onClick={() => void runAi()}
+                        className="glass-cta mt-3 inline-flex min-h-[48px] items-center gap-2 rounded-xl px-5 text-sm font-bold disabled:opacity-50"
+                      >
+                        <Sparkles className="h-4 w-4" />
+                        {aiState === 'error' ? (ru ? 'Повторить' : 'Qayta urinish') : ru ? 'Проверить с ИИ' : 'AI bilan tekshirish'}
+                      </button>
+                    </>
+                  )}
+                  {aiState === 'loading' && (
+                    <p className="mt-1 text-sm text-[var(--muted)]">{ru ? 'ИИ изучает снимки… (2–10 сек)' : "AI rasmlarni o'rganmoqda… (2–10 soniya)"}</p>
+                  )}
+                  {aiState === 'done' && aiResult && (
+                    <>
+                      {aiResult.image_usable ? (
+                        <>
+                          <p className="mt-1 text-sm leading-relaxed">{ru ? aiResult.summary_ru : aiResult.summary_uz}</p>
+                          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                            <span
+                              className={`rounded-full px-2.5 py-1 font-bold ${
+                                aiResult.urgency === 'urgent' || aiResult.urgency === 'soon'
+                                  ? LEVEL_STYLE.attention.chip
+                                  : aiResult.urgency === 'routine'
+                                    ? LEVEL_STYLE.borderline.chip
+                                    : LEVEL_STYLE.ok.chip
+                              }`}
+                            >
+                              {t(URGENCY_TEXT[aiResult.urgency])}
+                            </span>
+                            <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 text-[var(--muted)]">
+                              {aiResult.model}
+                              {aiResult.elapsed_ms ? ` · ${(aiResult.elapsed_ms / 1000).toFixed(1)} s` : ''}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="mt-1 text-sm text-[var(--warn)]">
+                          {ru
+                            ? 'ИИ счёл снимок непригодным (размыт, блик или глаз закрыт). Переснимите при хорошем свете.'
+                            : "AI rasmni yaroqsiz deb topdi (xira, yaltirash yoki ko'z yumuq). Yaxshi yorug'likda qayta oling."}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="grid gap-3">
             {sorted.map((f) => {
-              const txt = FINDING_TEXT[f.id]
               const st = LEVEL_STYLE[f.level]
               const Icon = st.icon
-              const body = f.level === 'unknown' ? (ru ? 'Недостаточно данных на снимке.' : "Rasmda yetarli ma'lumot yo'q.") : t(txt[f.level === 'attention' && f.id === 'yellow' ? 'borderline' : f.level])
+              const local = f.local
+              const localTxt = local ? FINDING_TEXT[local.id] : null
+              const aiTxt = AI_ONLY_TEXT[f.id]
+              const title = localTxt ? t(localTxt.title) : aiTxt ? t(aiTxt.title) : f.id
+              let body: string
+              if (f.level === 'unknown') body = ru ? 'Недостаточно данных на снимке.' : "Rasmda yetarli ma'lumot yo'q."
+              else if (f.agreement === 'disagree')
+                body = ru
+                  ? 'Измерение телефона и ИИ разошлись. Переснимите при хорошем свете; если сомнение остаётся — покажитесь офтальмологу.'
+                  : "Telefon o'lchovi va AI farq qildi. Yaxshi yorug'likda qayta oling; shubha qolsa — okulistga ko'rsating."
+              else if (localTxt) body = t(localTxt[f.level === 'attention' && f.id === 'yellow' ? 'borderline' : f.level])
+              else if (aiTxt) body = t(f.level === 'attention' ? aiTxt.attention : aiTxt.borderline)
+              else body = ''
               return (
                 <div key={f.id} className={`glass-panel flex gap-4 rounded-[20px] border p-4 sm:p-5 ${st.ring}`}>
                   <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${st.chip}`}>
@@ -720,16 +1049,62 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-extrabold">{t(txt.title)}</h3>
+                      <h3 className="font-extrabold">{title}</h3>
                       <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${st.chip}`}>{levelLabel(f.level, ru)}</span>
                     </div>
                     <p className="mt-1 text-sm leading-relaxed">{body}</p>
-                    <p className="mt-1.5 text-xs text-[var(--muted)]">{txt.detail(f, ru)}</p>
+                    {local && localTxt && <p className="mt-1.5 text-xs text-[var(--muted)]">{localTxt.detail(local, ru)}</p>}
+                    {local?.stability && local.agreement !== undefined && (report.framesUsed ?? 1) >= 3 && f.level !== 'unknown' && (
+                      <p
+                        className={`mt-1 text-xs font-semibold ${
+                          local.stability === 'low' ? 'text-[var(--warn)]' : 'text-[var(--muted)]'
+                        }`}
+                      >
+                        {local.stability === 'low'
+                          ? ru
+                            ? `Кадры противоречат друг другу (${Math.round(local.agreement * 100)}% согласны) — переснимите`
+                            : `Kadrlar bir-biriga zid (${Math.round(local.agreement * 100)}% mos) — qayta oling`
+                          : ru
+                            ? `Совпало в ${Math.round(local.agreement * (report.framesUsed ?? 1))} из ${report.framesUsed} кадров`
+                            : `${report.framesUsed} kadrdan ${Math.round(local.agreement * (report.framesUsed ?? 1))} tasida bir xil`}
+                      </p>
+                    )}
+                    {f.ai && (
+                      <p className="mt-1 text-xs text-[var(--muted)]">
+                        AI:{' '}
+                        {f.ai.both !== undefined
+                          ? aiSignText(f.ai.both, ru)
+                          : `${ru ? 'правый' : "o'ng"} ${aiSignText(f.ai.OD, ru)}, ${ru ? 'левый' : 'chap'} ${aiSignText(f.ai.OS, ru)}`}
+                      </p>
+                    )}
+                    {aiState === 'done' && (
+                      <span
+                        className={`mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                          f.agreement === 'agree'
+                            ? 'bg-emerald-500/10 text-[var(--ok)]'
+                            : f.agreement === 'disagree'
+                              ? 'bg-amber-500/14 text-[var(--warn)]'
+                              : 'bg-[var(--mint-soft)] text-[var(--muted)]'
+                        }`}
+                      >
+                        {t(AGREEMENT_TEXT[f.agreement])}
+                      </span>
+                    )}
                   </div>
                 </div>
               )
             })}
           </div>
+
+          {validationParticipant && aiState !== 'loading' && (
+            <TruthPanel
+              key={scanId}
+              participant={validationParticipant}
+              report={report}
+              ai={aiState === 'done' ? aiResult : null}
+              ru={ru}
+            />
+          )}
 
           <div className="glass-panel rounded-[22px] p-5 text-sm">
             <h3 className="flex items-center gap-2 font-extrabold">

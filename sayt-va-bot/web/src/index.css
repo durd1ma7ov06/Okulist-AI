@@ -301,3 +301,12 @@ li {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* iPhone/iPad (va Telegram iOS) 16px dan kichik maydonga bosilganda sahifani kattalashtirib yuboradi */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

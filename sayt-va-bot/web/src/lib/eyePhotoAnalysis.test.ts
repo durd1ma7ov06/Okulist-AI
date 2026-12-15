@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   analyzeFrame,
   combineFrames,
+  poseFromMatrix,
   polylineYAt,
   rgbToLab,
+  withStability,
   type Pixels,
   type Pt,
 } from './eyePhotoAnalysis'
@@ -205,5 +207,69 @@ describe('eyePhotoAnalysis', () => {
     const c = combineFrames(frames)!
     expect(c.report.eyes.OD.mrd1).toBeCloseTo(4.5, 0)
     expect(c.report.findings.find((f) => f.id === 'ptosis')!.level).toBe('ok')
+  })
+
+  it('poseFromMatrix: birlik matritsa — 0°, X o\'qi atrofida 20° egilish topiladi', () => {
+    const I = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    const p0 = poseFromMatrix(I)
+    expect(Math.abs(p0.yaw) + Math.abs(p0.pitch) + Math.abs(p0.roll)).toBeLessThan(1e-9)
+    const a = (20 * Math.PI) / 180
+    // ustun bo'yicha: Rx(20°)
+    const Rx = [1, 0, 0, 0, 0, Math.cos(a), Math.sin(a), 0, 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1]
+    expect(Math.abs(poseFromMatrix(Rx).pitch)).toBeCloseTo(20, 5)
+  })
+
+  it("bosh egilgan bo'lsa sifat ogohlantirishi (head_pitch)", () => {
+    const { lm, px } = buildFace(normal(200), normal(440))
+    const r = analyzeFrame(px, lm, { yaw: 2, pitch: 18, roll: 0 })!
+    expect(r.quality.map((q) => q.id)).toContain('head_pitch')
+    const ok = analyzeFrame(px, lm, { yaw: 3, pitch: 4, roll: 1 })!
+    expect(ok.quality.map((q) => q.id)).not.toContain('head_pitch')
+  })
+
+  it('combineFrames: pirpiragan kadrlar tashlanadi va barqarorlik yuqori', () => {
+    const good = buildFace(normal(200), normal(440))
+    const blink = buildFace({ ...normal(200), mrd1: 0.5, mrd2: 2 }, { ...normal(440), mrd1: 0.5, mrd2: 2 })
+    const frames = [good, blink, good, good, blink, good].map((f) => analyzeFrame(f.px, f.lm)!)
+    const c = combineFrames(frames)!
+    expect(c.report.framesUsed).toBe(4)
+    const ptosis = c.report.findings.find((f) => f.id === 'ptosis')!
+    expect(ptosis.level).toBe('ok')
+    expect(ptosis.stability).toBe('high')
+  })
+
+  it("withStability: kadrlar zid bo'lsa 'low'", () => {
+    const ok = buildFace(normal(200), normal(440))
+    const pt = buildFace({ ...normal(200), mrd1: 1.5 }, normal(440))
+    const frames = [ok, pt, ok, pt, ok, pt].map((f) => analyzeFrame(f.px, f.lm)!)
+    const target = frames[0].findings.find((f) => f.id === 'ptosis')!
+    const s = withStability(target, frames)
+    expect(s.stability).toBe('low')
+    expect(s.agreement).toBe(0.5)
+  })
+
+  it("kappa burchagi (ikkala refleks 0.3 mm burunga) — g'ilaylik emas", () => {
+    // OD kadrda chapda: burun = +x; OS o'ngda: burun = −x
+    const k = 0.3 * pxPerMm
+    const { lm, px } = buildFace({ ...normal(200), reflexDx: k }, { ...normal(440), reflexDx: -k })
+    expect(level(analyzeFrame(px, lm), 'alignment')).toBe('ok')
+  })
+
+  it("yaqinga qarash (konvergensiya, ikkala iris 1.2 mm burunga) — g'ilaylik emas", () => {
+    const c = 1.2 * pxPerMm
+    const od = { ...normal(200), reflexDx: undefined, irisDx: c }
+    const os = { ...normal(440), reflexDx: undefined, irisDx: -c }
+    const { lm, px } = buildFace(od, os)
+    const f = analyzeFrame(px, lm)!.findings.find((x) => x.id === 'alignment')!
+    expect(f.method).toBe('iris')
+    expect(f.level).toBe('ok')
+  })
+
+  it("bir ko'zda refleks 0.8 mm chetga — og'ish, ~18Δ", () => {
+    const { lm, px } = buildFace(normal(200), { ...normal(440), reflexDx: 0.8 * pxPerMm })
+    const f = analyzeFrame(px, lm)!.findings.find((x) => x.id === 'alignment')!
+    expect(f.level).toBe('attention')
+    expect(f.values.deg).toBeGreaterThanOrEqual(15)
+    expect(f.values.deg).toBeLessThanOrEqual(21)
   })
 })

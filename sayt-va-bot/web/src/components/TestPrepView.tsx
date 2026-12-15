@@ -223,7 +223,7 @@ export function TestPrepView({
                     {isRu ? 'Сивцев–Головин' : 'Sivtsev–Golovin'}
                   </p>
                   <p className="mt-0.5 text-[11px] font-semibold text-[var(--muted)]">
-                    Ш Б М Н К Ы
+                    Ш Б М Н К
                   </p>
                 </button>
                 <button

@@ -1,5 +1,5 @@
 import { m } from 'framer-motion'
-import { Layers, Leaf, Mic, PlayCircle, ScanEye, Sparkles } from 'lucide-react'
+import { BarChart3, Layers, Leaf, Mic, PlayCircle, ScanEye, Sparkles } from 'lucide-react'
 import type { LangCode } from '../types'
 
 interface TestsHubViewProps {
@@ -14,6 +14,7 @@ interface TestsHubViewProps {
   onStartFullSuite: () => void
   onOpenExercises: () => void
   onOpenEyeScan: () => void
+  onOpenValidation?: () => void
   onRunJudgeDemo: () => void
 }
 
@@ -29,6 +30,7 @@ export function TestsHubView({
   onStartFullSuite,
   onOpenExercises,
   onOpenEyeScan,
+  onOpenValidation,
   onRunJudgeDemo,
 }: TestsHubViewProps) {
   const isRu = lang === 'ru'
@@ -57,7 +59,7 @@ export function TestsHubView({
           transition={{ duration: 0.24, delay: 0.04 }}
           className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] bg-[var(--mint-soft)]/75 p-7"
         >
-          <div className="flex items-start gap-4">
+          <div className="flex items-start gap-4 md:flex-col xl:flex-row">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white text-[var(--primary)] shadow-xs dark:bg-[var(--surface)]">
               <Mic className="h-8 w-8" />
             </div>
@@ -90,7 +92,7 @@ export function TestsHubView({
           transition={{ duration: 0.24, delay: 0.08 }}
           className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] bg-[var(--amber-soft)]/85 p-7"
         >
-          <div className="flex items-start gap-4">
+          <div className="flex items-start gap-4 md:flex-col xl:flex-row">
             <div className="grid h-16 w-16 shrink-0 grid-cols-2 gap-1.5 rounded-2xl bg-white p-2 shadow-xs dark:bg-[var(--surface)]" aria-hidden="true">
               <span className="flex items-center justify-center rounded-md bg-amber-100 text-xs font-extrabold text-amber-800">1</span>
               <span className="flex items-center justify-center rounded-md bg-emerald-100 text-xs font-extrabold text-emerald-800">2</span>
@@ -126,7 +128,7 @@ export function TestsHubView({
           transition={{ duration: 0.24, delay: 0.12 }}
           className="glass-panel card-interactive flex min-h-[242px] flex-col justify-between rounded-[26px] bg-gradient-to-br from-sky-500/8 to-teal-500/10 p-7"
         >
-          <div className="flex items-start gap-4">
+          <div className="flex items-start gap-4 md:flex-col xl:flex-row">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white text-[var(--accent-sky)] shadow-xs dark:bg-[var(--surface)]">
               <ScanEye className="h-8 w-8" />
             </div>
@@ -197,6 +199,19 @@ export function TestsHubView({
               {isRu ? 'Отдых для глаз' : "Ko'zga dam (20-20-20)"}
             </span>
           </button>
+
+          {onOpenValidation && (
+            <button
+              type="button"
+              onClick={onOpenValidation}
+              className="flex min-h-[54px] items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-left text-xs font-bold hover:border-[var(--primary)]/50"
+            >
+              <span className="flex items-center gap-2">
+                <BarChart3 className="h-4 w-4 text-[var(--primary)]" />
+                {isRu ? 'Измерение точности' : "Aniqlikni o'lchash"}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

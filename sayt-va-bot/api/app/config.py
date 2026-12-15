@@ -49,11 +49,20 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_provider: str = "gemini"
     ai_model: str = "gemini-2.5-flash"
-    # Harf tanish uchun alohida, tezroq model: Sidney serveridan o'lchov — flash 1.8–9 s (beqaror),
+    # Harf tanish uchun model. 2026-12-15 o'lchov (Sidney serveri): 2.5-flash-lite ikkala kalitda 429 (kvota yo'q),
+    # gemini-3.5-flash 200, ~2.0 s — 4.5 s chegaraga sig'adi. Eski izoh: flash 1.8–9 s (beqaror),
     # flash-lite 2.3–2.9 s (barqaror), aniqligi bir xil.
-    stt_gemini_model: str = "gemini-2.5-flash-lite"
+    stt_gemini_model: str = "gemini-3.5-flash"
     stt_gemini_timeout_s: float = 4.5
     ai_api_url: str = ""
+    # Ko'z rasmi bo'yicha AI ikkinchi fikri (sayt "Ko'z tahlili" bo'limi). Kalit faqat serverdagi .env da.
+    # O'lchov (Sidney serveri, 2026-12-15): gemini-3.5-flash ~1.8 s, 2.5-flash 2–6 s.
+    eye_vision_provider: str = "gemini"
+    eye_vision_api_key: str = ""
+    eye_vision_model: str = "gemini-3.5-flash"
+    eye_vision_fallback_model: str = "gemini-2.5-flash"
+    eye_vision_timeout_s: float = 20.0
+    eye_vision_daily_limit: int = 500
 
     model_config = SettingsConfigDict(
         # OKULIST_NO_ENV_FILE=1 (testlarda) production .env qiymatlari o'qilmasin.

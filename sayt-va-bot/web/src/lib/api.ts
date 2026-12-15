@@ -749,3 +749,54 @@ export async function askAdminAssistant(topic: AdminAssistantTopic, days: number
     body: JSON.stringify({ topic, days }),
   })
 }
+
+export async function getEyeScanStatus(): Promise<{ ai_available: boolean }> {
+  return request<{ ai_available: boolean }>('/api/eye-scan/status')
+}
+
+/** Ko'z rasmi bo'yicha AI ikkinchi fikri. Rasmlar serverda saqlanmaydi. */
+export async function analyzeEyesWithAi(body: {
+  od_image: string
+  os_image: string
+  metrics: Record<string, number | string>
+  consent: true
+}): Promise<import('./eyeAiMerge').EyeAiResult> {
+  return request('/api/eye-scan/ai', { method: 'POST', body: JSON.stringify(body) })
+}
+
+export type ValidationKind = 'voice_letter' | 'eye_cover' | 'eye_scan'
+
+/** Aniqlikni o'lchash sinovi natijalari (ishtirokchi anonim: P01, P02 …). */
+export async function postValidationRecords(
+  participant: string,
+  items: { kind: ValidationKind; payload: Record<string, unknown> }[],
+): Promise<{ saved: number }> {
+  return request('/api/validation/records', { method: 'POST', body: JSON.stringify({ participant, items }) })
+}
+
+export interface ValidationRate {
+  correct: number
+  n: number
+  pct: number | null
+  ci95: [number, number] | null
+}
+
+export interface ValidationStats {
+  voice_letter: { overall: ValidationRate; participants: number; no_answer: number; per_letter: Record<string, ValidationRate>; top_confusions: { pair: string; count: number }[] }
+  eye_cover: { overall: ValidationRate; participants: number; per_state: Record<'left' | 'right' | 'none', ValidationRate>; false_cover: ValidationRate; wrong_side: ValidationRate }
+  eye_scan: {
+    participants: number
+    n_scans: number
+    phone: { sensitivity: ValidationRate; specificity: ValidationRate; accuracy: ValidationRate }
+    ai: { sensitivity: ValidationRate; specificity: ValidationRate; accuracy: ValidationRate }
+    signs: Record<string, Record<'phone' | 'ai', { sensitivity: ValidationRate; specificity: ValidationRate; accuracy: ValidationRate }>>
+  }
+}
+
+export async function getValidationStats(): Promise<ValidationStats> {
+  return request<ValidationStats>('/api/validation/stats')
+}
+
+export async function deleteValidationParticipant(participant: string): Promise<{ deleted: number }> {
+  return request(`/api/validation/participant/${encodeURIComponent(participant)}`, { method: 'DELETE' })
+}

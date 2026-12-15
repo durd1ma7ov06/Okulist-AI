@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   BANK_CARD_WIDTH_MM,
+  detectOptimalViewingProfile,
   LOGMAR_ROWS,
   START_ROW_INDEX,
   assessOptotypeRenderability,
@@ -102,5 +103,18 @@ describe('Fast 2-of-3 clinical staircase & row generation', () => {
     const s2 = decideNextStaircaseStep(3, false, [row08Pass, row06Pass, row04Fail])
     expect(s2.done).toBe(true)
     expect(s2.bestLogMar).toBe(0.6)
+  })
+})
+
+describe('detectOptimalViewingProfile', () => {
+  it('Telegram Desktop (tor oyna, sensorsiz) — kompyuter', () => {
+    expect(detectOptimalViewingProfile({ screenW: 1920, screenH: 1080, touch: false }).deviceKind).toBe('desktop')
+  })
+  it('telefon — mobile, 60 sm', () => {
+    const p = detectOptimalViewingProfile({ screenW: 390, screenH: 844, touch: true })
+    expect(p).toMatchObject({ deviceKind: 'mobile', distanceMm: 600 })
+  })
+  it('iPad (trackpad bilan ham) — tablet, 5.2 px/mm', () => {
+    expect(detectOptimalViewingProfile({ screenW: 820, screenH: 1180, touch: true })).toMatchObject({ deviceKind: 'tablet', pxPerMm: 5.2 })
   })
 })

@@ -185,6 +185,19 @@ def generate_session_pdf(
             code = r.get("test_code", "")
             sev = r.get("severity") or "-"
             score = r.get("score") or {}
+            if code == "eye_photo":
+                from app.services.rules import EYE_SIGN_NAMES
+
+                fs = (r.get("payload") or {}).get("findings") or []
+                marked = [
+                    EYE_SIGN_NAMES.get(f.get("id"), (f.get("id"), ""))[0]
+                    + (" (shifokorga)" if f.get("level") == "attention" else " (e'tibor)")
+                    for f in fs
+                    if isinstance(f, dict) and f.get("level") in ("attention", "borderline")
+                ]
+                text = ", ".join(marked) if marked else "tashqi belgi topilmadi"
+                para(5.5, f"• Ko'z rasmi tahlili (tashxis emas): {text}")
+                continue
             line_cell(6, f"• {code.upper()} ({r.get('eye', 'OU')}): daraja={sev}, natija={score}")
         pdf.ln(3)
 

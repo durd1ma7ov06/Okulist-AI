@@ -241,8 +241,56 @@ def match_letter_command(transcript: str, alphabet: str) -> tuple[str, str] | No
     return None
 
 
+# --- Faqat server (Whisper) uchun tozalash -------------------------------------------------------
+# Qurilma brauzer tanishidan foydalanadi va bu xatolarni bermaydi, shuning uchun match_letter_command
+# (qurilma bilan bir xil qoidalar, letterCases.json) o'zgarmaydi: tozalash undan OLDIN, faqat STT
+# matniga qo'llanadi. Har bir qoida scripts/eval_letter_stt.py namunalaridagi haqiqiy Whisper
+# xatolaridan olingan va sozlashda ishlatilmagan ovozlar to'plamida tekshirilgan.
+_ACCENT_FOLD = str.maketrans("âàáäãêèéëîìíïôòóöõûùúüÂÀÁÄÊÈÉËÎÌÍÏÔÒÓÖÛÙÚÜ", "aaaaaeeeeiiiiooooouuuuaaaaeeeeiiiioooouuuu")
+# "Ko'rinmayapti" buzilgan holda: "kakarunmayapti", "kota meapti", "kata meapti"
+_CANNOT_SEE_TAIL = re.compile(r"(?:ma?y?apti|meapti|mayapt)$")
+# Whisper "Er harfi" ni inglizcha/turkcha yozishi: "ear harfe", "Here", "yr"
+_R_ALIASES = {"ear", "here", "hear", "yr", "iyr", "eer"}
+# "harfi" so'zining buzilgan ko'rinishlari (harf nomidan keyin keladi): "hor fr", "xa er", "xa b"
+_HARFI_GARBLE = re.compile(r"^[hxaoerlfiyvb]{1,6}$")
+_HARFI_GLUED_TAIL = re.compile(r"^(\S{1,3}?)(?:h?alf[eiy]?|h?arf[eiy]?|xalf[ei]?)$")
+
+
+def whisper_fixups(transcript: str, vocab_name: str) -> str:
+    """Whisper'ga xos buzilishlarni match_letter_command uchun tushunarli shaklga keltiradi."""
+    text = transcript.translate(_ACCENT_FOLD)
+    norm = match_key(text)
+    if not norm:
+        return transcript
+    tokens = norm.split(" ")
+    # 1) Ko'rinmayapti: uzun so'z "...mayapti/...meapti" bilan tugasa
+    if any(len(t) >= 6 and _CANNOT_SEE_TAIL.search(t) for t in tokens):
+        return "ko'rinmayapti"
+    # 2) "Буква ша" -> "бухваша"/"бухлыша"/"Bukwa": к o'rniga х/w
+    tokens = [re.sub(r"^bux(?=[vl])", "buk", t).replace("bukwa", "bukva") for t in tokens]
+    # 3) Yopishgan "harfi": "kealfe" -> "ke", "irhalfe" -> "ir"
+    tokens = [(_HARFI_GLUED_TAIL.sub(r"\1", t) if len(t) >= 4 else t) for t in tokens]
+    if vocab_name == "letters":
+        tokens = ["er" if t in _R_ALIASES else t for t in tokens]
+    # 4) Harf nomidan keyin faqat "harfi" qoldiqlari kelsa ("a hor fr", "er xa er xa", "ze xa b"),
+    #    birinchi so'zni qoldiramiz. Kamida bittasida h/x/f bo'lishi shart: "ka el" (ikki harf) tegilmaydi.
+    if len(tokens) >= 2 and len(tokens[0]) <= 3:
+        rest = tokens[1:]
+        glued_x = len(tokens[0]) >= 2 and tokens[0].endswith("x")  # "ax er" = "A" + "xa er"
+        if all(_HARFI_GARBLE.match(t) for t in rest) and (glued_x or any(re.search(r"[hxf]", t) for t in rest)):
+            first = tokens[0]
+            if len(first) >= 2 and first.endswith("x"):  # "ах эр" -> "ax er": "a"
+                first = first[:-1]
+            tokens = [first]
+    return " ".join(tokens)
+
+
 def _match_letters(transcript: str, vocab_name: str) -> VocabMatch:
     result = match_letter_command(transcript, "sivtsev" if vocab_name == "sivtsev" else "latin")
+    if result is None:
+        fixed = whisper_fixups(transcript, vocab_name)
+        if fixed != transcript:
+            result = match_letter_command(fixed, "sivtsev" if vocab_name == "sivtsev" else "latin")
     if result is None:
         return VocabMatch(label=None, score=0.0, matched_token=None)
     kind, value = result

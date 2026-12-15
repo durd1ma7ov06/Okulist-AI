@@ -14,6 +14,12 @@ interface TelegramWebAppLike {
   expand?: () => void
   disableVerticalSwipes?: () => void
   onEvent?: (event: string, handler: () => void) => void
+  BackButton?: {
+    show?: () => void
+    hide?: () => void
+    onClick?: (cb: () => void) => void
+    offClick?: (cb: () => void) => void
+  }
   HapticFeedback?: {
     impactOccurred?: (style: 'light' | 'medium' | 'heavy') => void
     notificationOccurred?: (type: 'success' | 'warning' | 'error') => void
@@ -76,3 +82,22 @@ export function triggerHaptic(type: 'light' | 'success' | 'warning'): void {
   }
 }
 
+/**
+ * Telegram'ning o'z "Orqaga" tugmasi (sarlavhada). Telegram tashqarisida hech narsa qilmaydi.
+ * handler=null — tugma yashiriladi. Qaytarilgan funksiya bilan oldingi handler olib tashlanadi.
+ */
+export function setTelegramBackButton(handler: (() => void) | null): () => void {
+  const tg = getTg()
+  const bb = tg?.BackButton
+  if (!tg || !(tg.initData ?? '').trim() || !bb) return () => undefined
+  if (!handler) {
+    safeCall(() => bb.hide?.())
+    return () => undefined
+  }
+  safeCall(() => bb.onClick?.(handler))
+  safeCall(() => bb.show?.())
+  return () => {
+    safeCall(() => bb.offClick?.(handler))
+    safeCall(() => bb.hide?.())
+  }
+}

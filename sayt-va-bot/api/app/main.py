@@ -48,6 +48,8 @@ from app.models import (
 )
 from app.routers_care import router as care_router
 from app.routers_kiosk import router as kiosk_router
+from app.routers_eye import router as eye_router
+from app.routers_validation import router as validation_router
 from app.services.kiosk import ensure_seed_kiosk, upsert_session_test_result
 from app.schemas import (
     AuthTelegramRequest,
@@ -157,6 +159,8 @@ app.add_middleware(
 )
 app.include_router(care_router)
 app.include_router(kiosk_router)
+app.include_router(eye_router)
+app.include_router(validation_router)
 
 
 from app.services.emailer import (

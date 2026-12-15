@@ -23,7 +23,9 @@ export const OPTOTYPE_LETTERS: OptotypeLetter[] = [
 ]
 
 /** Classic 6 Sivtsev-Golovin Cyrillic clinical optotypes */
-export const SIVTSEV_LETTERS: SivtsevLetter[] = ['Ш', 'Б', 'М', 'Н', 'К', 'Ы']
+// «Ы» ekranda ko'rsatilmaydi: «i» tovushini ovoz tanish tizimlari ko'pincha umuman eshitmaydi
+// (qurilmada ham shunday). Lug'atda qoladi — aytilsa tanib olinadi.
+export const SIVTSEV_LETTERS: SivtsevLetter[] = ['Ш', 'Б', 'М', 'Н', 'К']
 
 export interface AutoViewingProfile {
   deviceKind: 'mobile' | 'tablet' | 'desktop'
@@ -31,21 +33,42 @@ export interface AutoViewingProfile {
   distanceMm: number
 }
 
-export function detectOptimalViewingProfile(): AutoViewingProfile {
-  // Kompyuterda odam ekrandan 60–70 sm (qo'l uzunligi) uzoqlikda o'tiradi — o'rtachasi 65 sm
-  if (typeof window === 'undefined') {
-    return { deviceKind: 'desktop', pxPerMm: 3.78, distanceMm: DESKTOP_DISTANCE_MM }
-  }
-  const width = window.innerWidth
-  const coarsePointer =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches
+export interface ViewingEnv {
+  /** Ekranning o'zi (oyna emas): CSS piksel */
+  screenW: number
+  screenH: number
+  /** Sensorli ekran: (pointer: coarse) yoki maxTouchPoints > 1 (iPad + trackpad ham) */
+  touch: boolean
+}
 
-  if (width <= 540 || (coarsePointer && width <= 760)) {
+function readViewingEnv(): ViewingEnv | null {
+  if (typeof window === 'undefined') return null
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(any-pointer: coarse)').matches
+  const touchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0
+  return {
+    screenW: window.screen?.width || window.innerWidth,
+    screenH: window.screen?.height || window.innerHeight,
+    touch: coarse || touchPoints > 1,
+  }
+}
+
+/**
+ * Qurilma turi OYNA kengligi bo'yicha emas, EKRAN va sensor bo'yicha aniqlanadi.
+ * Sabab: Telegram Desktop mini ilovani ~390 px tor oynada ochadi — kenglik bo'yicha u
+ * "telefon" (6.2 px/mm) deb olinib, monitorda (~3.8 px/mm) harflar 1.6 baravar katta chiqardi.
+ * iPad Safari o'zini Mac deb tanishtiradi va trackpad ulansa "fine" pointer beradi —
+ * maxTouchPoints bo'yicha planshet deb olinadi.
+ */
+export function detectOptimalViewingProfile(env: ViewingEnv | null = readViewingEnv()): AutoViewingProfile {
+  // Kompyuterda odam ekrandan 60–70 sm (qo'l uzunligi) uzoqlikda o'tiradi — o'rtachasi 65 sm
+  if (!env) return { deviceKind: 'desktop', pxPerMm: 3.78, distanceMm: DESKTOP_DISTANCE_MM }
+  const shortSide = Math.min(env.screenW, env.screenH)
+  if (env.touch && shortSide <= 600) {
     return { deviceKind: 'mobile', pxPerMm: 6.2, distanceMm: 600 }
   }
-  if (coarsePointer || width <= 1024) {
-    return { deviceKind: 'tablet', pxPerMm: 5.0, distanceMm: 700 }
+  if (env.touch) {
+    // iPad 11"/13" (264 ppi, 2x): 132 CSS px/dyuym = 5.2 px/mm; iPad mini ~6.4 — kalibrlash tavsiya
+    return { deviceKind: 'tablet', pxPerMm: 5.2, distanceMm: 700 }
   }
   return { deviceKind: 'desktop', pxPerMm: 3.78, distanceMm: DESKTOP_DISTANCE_MM }
 }

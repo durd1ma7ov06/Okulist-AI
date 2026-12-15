@@ -287,17 +287,57 @@ def _run_whisper_pass(
 
 
 def whisper_pass_languages(vocab_name: str, lang_hint: str | None) -> list[str | None]:
-    """Whisper qaysi tillarda (tartib bilan) o'tkaziladi. None = avtomatik aniqlash."""
+    """Whisper qaysi tillarda (tartib bilan) o'tkaziladi. None = avtomatik aniqlash.
+
+    Keyingi o'tish faqat oldingisi harf topmasa ishlaydi. Tartib 306 ta namunadagi barcha
+    kombinatsiyalarni solishtirib tanlangan (scripts/eval_letter_stt.py, 15-dekabr):
+    - sivtsev: ["ru", None] 96/108 (10 ta noto'g'ri harf) -> ["en", "ru", "uz"] 104/108 (3 ta).
+      Rus rejimi "Эн" ni "М" deb yozadi, ingliz rejimi "n" deb to'g'ri yozadi.
+    - letters: ["ru", None] -> ["ru", "uz", "en"]: avto-til o'tishi ikki baravar sekin
+      (til aniqlash, ~1,4 s) va aniqroq ham emas; o'zbekcha "U", "Ka harfi" uz rejimida yaxshiroq.
+    """
     if vocab_name == "sivtsev":
-        # 2-o'tish (avto til) faqat 1-o'tish hech narsa topmasa ishlaydi: o'zbekcha "Ko'rinmayapti"
-        # rus rejimida tanilmasdi (o'lchov: 0/6).
-        return ["ru", None]
+        return ["en", "ru", "uz"]
     if vocab_name == "letters" or lang_hint == "ru":
-        return ["ru", None]
+        return ["ru", "uz", "en"]
     return [None, "en"]
 
 
 PASS_LANGUAGES_FN = whisper_pass_languages
+
+# Oxirgi zaxira: hotwords'siz rus o'tishi. Hotwords Whisper'ni ro'yxatdagi so'zlarga og'diradi va juda qisqa
+# "А."/"Ка харфи" ni ba'zan bo'sh qoldiradi; hotwords'siz o'tish ularni topadi (306 namunada +5 to'g'ri).
+# Lekin u ko'proq "gallyutsinatsiya" qiladi ("Слышь а", "Да"), shuning uchun faqat BITTA so'z va u
+# odatiy so'z bo'lmasa qabul qilinadi — shunda noto'g'ri harf soni oshmaydi.
+_FALLBACK_REJECT = {"da", "net", "ne", "nu", "vot", "tak", "eto"}
+
+
+# Rus o'tishi adashtiradigan juftlar uchun ikkinchi o'tish (faqat shu harf chiqqanda ishlaydi):
+#  - "O": rus rejimi o'zbekcha "U" ni ham "о" deb yozadi (306 namunada: O 6, U 6). O'zbek rejimi
+#    U uchun "u"/"o u" yozadi, O uchun hech qachon — shunda U.
+#  - "D": rus rejimi "Тэ" ni "дэ" deb yozadi; ingliz rejimi aniq "t" desa — T.
+_RECHECK: dict[str, tuple[str, frozenset[str], str]] = {
+    "O": ("uz", frozenset({"u", "o u", "uu"}), "U"),
+    "D": ("en", frozenset({"t", "tee", "ti"}), "T"),
+}
+
+
+def recheck_letter(label: str | None, first_lang: str | None, run_pass) -> str | None:
+    """run_pass(lang) -> transcript. Faqat lotin harflari va rus o'tishi natijasi uchun."""
+    rule = _RECHECK.get(label or "")
+    if rule is None or first_lang != "ru":
+        return label
+    from app.services.vocab import match_key
+
+    lang, keys, new_label = rule
+    return new_label if match_key(run_pass(lang)) in keys else label
+
+
+def fallback_transcript_ok(text: str) -> bool:
+    from app.services.vocab import match_key
+
+    tokens = [t for t in match_key(text).split(" ") if t]
+    return len(tokens) == 1 and tokens[0] not in _FALLBACK_REJECT
 
 
 def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | None = None) -> SttResult:
@@ -355,25 +395,40 @@ def transcribe_command(audio_bytes: bytes, vocab_name: str, lang_hint: str | Non
 
     pass_langs = PASS_LANGUAGES_FN(vocab_name, lang_hint)
 
+    pass_cache: dict[str | None, str] = {}
+
+    def run_pass(plang: str | None) -> str:
+        if plang not in pass_cache:
+            pass_cache[plang] = _run_whisper_pass(
+                model, padded_pcm, hotwords=hotwords, initial_prompt=prompt, language=plang
+            )
+        return pass_cache[plang]
+
     transcript = ""
     match = match_vocab("", vocab_name)
     for idx, plang in enumerate(pass_langs):
         if idx > 0 and peak < 0.02:
             break
-        cand_txt = _run_whisper_pass(
-            model,
-            padded_pcm,
-            hotwords=hotwords,
-            initial_prompt=prompt,
-            language=plang,
-        )
+        cand_txt = run_pass(plang)
         if not transcript and cand_txt:
             transcript = cand_txt
         cand_match = match_vocab(cand_txt, vocab_name)
         if cand_match.label is not None:
             transcript = cand_txt
             match = cand_match
+            if vocab_name == "letters":
+                checked = recheck_letter(match.label, plang, run_pass)
+                if checked != match.label:
+                    match = type(match)(label=checked, score=match.score, matched_token=match.matched_token)
             break
+
+    if match.label is None and vocab_name in ("letters", "sivtsev") and peak >= 0.02:
+        fb_txt = _run_whisper_pass(model, padded_pcm, hotwords=None, initial_prompt=None, language="ru")
+        if fb_txt and fallback_transcript_ok(fb_txt):
+            fb_match = match_vocab(fb_txt, vocab_name)
+            if fb_match.label is not None:
+                transcript = fb_txt
+                match = fb_match
 
     whisper_res = SttResult(
         label=match.label,

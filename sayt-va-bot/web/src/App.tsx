@@ -17,7 +17,7 @@ import {
   Trash2,
   User as UserIcon,
 } from 'lucide-react'
-import { Suspense, lazy, useCallback, useEffect, useState, type ComponentType } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { BrandMark } from './components/BrandMark'
 import { EyeCoverGuardBanner } from './components/EyeCoverGuardBanner'
 import type { EyeCoverGuardStatus } from './lib/faceEyeGuard'
@@ -47,7 +47,7 @@ import {
 import { evaluateLocally } from './lib/localEvaluator'
 import { demoEvaluation, demoHistory, demoProfile } from './lib/demo'
 import { DESKTOP_DISTANCE_MM, detectOptimalViewingProfile } from './lib/optotype'
-import { initTelegramWebApp, triggerHaptic } from './lib/telegram'
+import { initTelegramWebApp, setTelegramBackButton, triggerHaptic } from './lib/telegram'
 import { playVoiceAnnouncement, stopVoiceAnnouncement } from './lib/tts'
 import type {
   ExerciseSummary,
@@ -79,6 +79,7 @@ const AstigmatismTestView = named(() => import('./components/ExtraTestsView'), '
 const NearVisionTestView = named(() => import('./components/ExtraTestsView'), 'NearVisionTestView')
 const EyeExercisesView = named(() => import('./components/EyeExercisesView'), 'EyeExercisesView')
 const EyePhotoAnalysisView = named(() => import('./components/EyePhotoAnalysisView'), 'EyePhotoAnalysisView')
+const ValidationView = named(() => import('./components/ValidationView'), 'ValidationView')
 const HomeDashboardView = named(() => import('./components/HomeDashboardView'), 'HomeDashboardView')
 const IntakeSurveyView = named(() => import('./components/IntakeSurveyView'), 'IntakeSurveyView')
 const ProfileView = named(() => import('./components/ProfileView'), 'ProfileView')
@@ -130,6 +131,7 @@ type Screen =
   | 'profile'
   | 'exercises'
   | 'eye_scan'
+  | 'validation'
   | 'ai_chat'
   | 'care_chat'
   | 'settings'
@@ -373,6 +375,7 @@ export function App() {
       profile: ['Profil', 'Профиль'],
       exercises: ['Ko‘zga dam', 'Отдых для глаз'],
       eye_scan: ['Ko‘z tahlili', 'Анализ глаз'],
+      validation: ['Aniqlikni o‘lchash', 'Измерение точности'],
       ai_chat: ['AI yordamchi', 'AI-помощник'],
       care_chat: ['Tekshiruvchi bilan aloqa', 'Связь с врачом'],
       settings: ['Sozlamalar', 'Настройки'],
@@ -716,7 +719,7 @@ export function App() {
     { id: 'profile' as const, label: lang === 'ru' ? 'Профиль' : 'Profil', icon: UserIcon },
   ]
   const showPatientNav = [
-    'entry', 'tests', 'history', 'ai_chat', 'care_chat', 'profile', 'exercises', 'eye_scan',
+    'entry', 'tests', 'history', 'ai_chat', 'care_chat', 'profile', 'exercises', 'eye_scan', 'validation',
   ].includes(screen)
   const isImmersiveFlow = [
     'test_prep', 'intake_survey', 'emergency_alert', 'cover_left', 'test_od',
@@ -724,11 +727,26 @@ export function App() {
     'test_amsler', 'test_near', 'results',
   ].includes(screen)
 
+  // Telegram sarlavhasidagi "Orqaga": bo'limlardan bosh sahifaga, ichki sahifalardan Testlar'ga.
+  // Test davomida ko'rsatilmaydi — tasodifan bosilsa test yo'qolmasin.
+  const telegramBackTarget: Screen | null =
+    screen === 'eye_scan' || screen === 'validation'
+      ? 'tests'
+      : ['tests', 'history', 'ai_chat', 'care_chat', 'profile', 'exercises', 'settings'].includes(screen)
+        ? 'entry'
+        : null
+  const navigateToRef = useRef<(t: Screen) => void>(() => undefined)
+  navigateToRef.current = navigateTo
+  useEffect(() => {
+    if (!telegramBackTarget) return setTelegramBackButton(null)
+    return setTelegramBackButton(() => navigateToRef.current(telegramBackTarget))
+  }, [telegramBackTarget])
+
   const isNavItemActive = (id: (typeof patientNav)[number]['id']) => {
     if (screen === id) return true
     if (id === 'ai_chat' && screen === 'care_chat') return true
     if (id === 'history' && screen === 'results') return true
-    if (id === 'tests' && screen === 'eye_scan') return true
+    if (id === 'tests' && (screen === 'eye_scan' || screen === 'validation')) return true
     if (
       id === 'tests' &&
       [
@@ -1172,6 +1190,7 @@ export function App() {
               onStartFullSuite={() => startPatientTest('full')}
               onOpenExercises={() => navigateTo('exercises')}
               onOpenEyeScan={() => navigateTo('eye_scan')}
+              onOpenValidation={() => navigateTo('validation')}
               onRunJudgeDemo={handleJudgeDemo}
             />
           )}
@@ -1494,6 +1513,15 @@ export function App() {
               onBack={() => navigateTo('tests')}
               onStartLetters={() => startPatientTest('letters')}
               onOpenDoctorChat={() => navigateTo('care_chat')}
+            />
+          )}
+
+          {screen === 'validation' && (
+            <ValidationView
+              lang={lang}
+              canSave={Boolean(currentUser) && !isDemo}
+              onBack={() => navigateTo('tests')}
+              onOpenEyeScan={() => navigateTo('eye_scan')}
             />
           )}
 

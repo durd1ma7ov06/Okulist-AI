@@ -321,7 +321,7 @@ export function CareAndChatView({
               type="button"
               disabled={togglingConsent || isOffline}
               onClick={handleToggleExternalAi}
-              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              className={`min-h-[40px] shrink-0 rounded-full px-3.5 py-1 text-xs font-bold transition-colors ${
                 externalAiActive
                   ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'
                   : 'glass-cta'
@@ -356,7 +356,7 @@ export function CareAndChatView({
                       key={q}
                       type="button"
                       onClick={() => setAiInput(q)}
-                      className="glass-sub rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--primary)]"
+                      className="glass-sub min-h-[40px] rounded-full px-3.5 py-2 text-xs font-semibold text-[var(--primary)]"
                     >
                       {q}
                     </button>

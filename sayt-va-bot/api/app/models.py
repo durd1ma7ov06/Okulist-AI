@@ -593,3 +593,22 @@ class KioskClaimToken(Base):
     pdf_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
+
+
+class ValidationRecord(Base):
+    """Aniqlikni o'lchash sinovi natijasi (ovoz, ko'z yopilishi, ko'z skaneri).
+
+    Rasm, ovoz yozuvi va shaxsiy ma'lumot saqlanmaydi: faqat ko'rsatilgan/aytilgan yorliq,
+    tizim javobi va ishtirokchining anonim belgisi (masalan, "P03").
+    """
+
+    __tablename__ = "validation_records"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    participant: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)

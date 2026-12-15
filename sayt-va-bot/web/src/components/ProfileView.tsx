@@ -557,7 +557,7 @@ export function ProfileView({
                         setDistrictId('')
                         setMahallaId('')
                       }}
-                      className="w-full bg-transparent text-xs font-bold outline-none"
+                      className="min-h-[40px] w-full cursor-pointer bg-transparent text-sm font-bold outline-none"
                     >
                       <option value="">{isRu ? 'Выберите область' : 'Viloyat tanlang'}</option>
                       {regions.map((r) => (
@@ -585,7 +585,7 @@ export function ProfileView({
                         setDistrictId(e.target.value)
                         setMahallaId('')
                       }}
-                      className="w-full bg-transparent text-xs font-bold outline-none disabled:opacity-50"
+                      className="min-h-[40px] w-full cursor-pointer bg-transparent text-sm font-bold outline-none disabled:opacity-50"
                     >
                       <option value="">{isRu ? 'Выберите район' : 'Tuman / shahar tanlang'}</option>
                       {districts.map((d) => (
@@ -610,7 +610,7 @@ export function ProfileView({
                       disabled={!districtId}
                       value={mahallaId}
                       onChange={(e) => setMahallaId(e.target.value)}
-                      className="w-full bg-transparent text-xs font-bold outline-none disabled:opacity-50"
+                      className="min-h-[40px] w-full cursor-pointer bg-transparent text-sm font-bold outline-none disabled:opacity-50"
                     >
                       <option value="">{isRu ? 'Выберите махаллю' : 'Mahalla tanlang'}</option>
                       {mahallas.map((m) => (

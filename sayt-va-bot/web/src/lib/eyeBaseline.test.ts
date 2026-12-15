@@ -40,3 +40,24 @@ describe("shaxsiy kalibrlash (ochiq ko'z bazasi)", () => {
     expect(r).toEqual({ leftClosed: true, rightClosed: false })
   })
 })
+
+describe("kaft belgisi (qurilmadan ko'chirilgan kontrast)", () => {
+  it("bir tomonda kaft (kontrast yo'qolgan) — qovoq signallari zid bo'lsa ham kaft ustun", () => {
+    const s: EyeClosureSignals = {
+      ...base,
+      // MediaPipe kaft ostidagi ko'zni taxmin qiladi: ikkala ko'z ham "yumilgandek"
+      leftBlink: 0.7,
+      rightBlink: 0.65,
+      leftContrast: 0.1,
+      rightContrast: 0.45,
+    }
+    expect(classifyEyeClosure(s)).toEqual({ leftClosed: true, rightClosed: false })
+  })
+
+  it("kalibrlangan bazada ham kaft belgisi ishlaydi", () => {
+    const b = createBaseline()
+    for (let i = 0; i < BASELINE_MIN_FRAMES; i++) updateBaseline(b, { ...base, leftContrast: 0.4, rightContrast: 0.4 })
+    const covered: EyeClosureSignals = { ...base, rightStd: 8, rightContrast: 0.05, leftContrast: 0.42 }
+    expect(classifyEyeClosure(covered, b)).toEqual({ leftClosed: false, rightClosed: true })
+  })
+})

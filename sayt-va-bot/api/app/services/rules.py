@@ -281,6 +281,11 @@ def evaluate_session(
             elif err_count >= 2:
                 bump("yellow")
                 cards.append(_build_card(rules_by_id["color_notice"], norm_lang))
+        elif code == "eye_photo":
+            card = eye_photo_card(payload, norm_lang)
+            if card:
+                bump(card["severity"])
+                cards.append(card)
         elif code == "near" and payload.get("difficulty"):
             bump("yellow")
             cards.append(_build_card(rules_by_id["near_yellow"], norm_lang))
@@ -318,3 +323,54 @@ def evaluate_session(
         eye_metrics=va_by_eye,
         doctor_review_required=bool(cfg["meta"].get("doctor_review_required", True)),
     )
+
+# Ko'z rasmi tahlili (qurilma oxirida): telefon/iPad o'lchovi + ixtiyoriy AI ikkinchi fikri.
+EYE_SIGN_NAMES = {
+    "ptosis": ("qovoq tushishi (ptoz)", "опущение века (птоз)"),
+    "retraction": ("qovoq ko'tarilishi", "ретракция века"),
+    "alignment": ("g'ilaylik belgisi", "признак косоглазия"),
+    "redness": ("ko'z oqi qizarishi", "покраснение склеры"),
+    "yellow": ("ko'z oqi sarg'ayishi", "желтизна склеры"),
+    "pupil": ("qorachiq oqarishi", "помутнение зрачка"),
+    "subconjunctival_hemorrhage": ("ko'z oqiga qon quyilishi", "кровоизлияние под конъюнктиву"),
+    "eyelid_swelling": ("qovoq shishi", "отёк века"),
+    "eyelid_lesion": ("qovoqdagi bo'rtma", "образование на веке"),
+    "discharge": ("ajralma", "выделения"),
+    "pterygium": ("pterigium", "птеригиум"),
+}
+
+
+def eye_photo_card(payload: dict, lang: str) -> dict | None:
+    """Faqat "shifokorga ko'rsating" darajasidagi belgilar natijani sariqqa o'tkazadi.
+
+    Chegaraviy ("e'tibor bering") belgilar natijani o'zgartirmaydi — skaner tashxis emas.
+    AI "bugunoq" desa ham sariq (qizil emas): tashqi rasm bo'yicha shoshilinchlikni shifokor hal qiladi.
+    """
+    ru = lang == "ru"
+    findings = [f for f in (payload.get("findings") or []) if isinstance(f, dict)]
+    attention = [f.get("id") for f in findings if f.get("level") == "attention"]
+    urgency = payload.get("ai_urgency")
+    if not attention and urgency not in ("soon", "urgent"):
+        return None
+    names = [EYE_SIGN_NAMES.get(i, (i, i))[1 if ru else 0] for i in attention if i]
+    detected = ", ".join(names) if names else ("признаки по оценке ИИ" if ru else "AI baholagan belgilar")
+    urgent = urgency == "urgent"
+    return {
+        "id": "eye_photo_attention",
+        "severity": "yellow",
+        "what_detected": (
+            f"Анализ фото глаза: {detected}." if ru else f"Ko'z rasmi tahlili: {detected}."
+        ),
+        "what_it_could_mean": (
+            "Это внешние признаки по фото, а не диагноз. Их нужно показать офтальмологу."
+            if ru
+            else "Bu rasmdagi tashqi belgilar, tashxis emas. Ularni okulistga ko'rsatish kerak."
+        ),
+        "actions": [
+            "Покажитесь офтальмологу" + (" сегодня." if urgent else " в ближайшие дни.")
+            if ru
+            else "Okulistga " + ("bugunoq" if urgent else "yaqin kunlarda") + " ko'rining."
+        ],
+        "timeframe": ("Сегодня" if urgent else "1–2 недели") if ru else ("Bugun" if urgent else "1–2 hafta"),
+        "specialist": "Oftalmolog",
+    }

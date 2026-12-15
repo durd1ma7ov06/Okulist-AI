@@ -10,7 +10,9 @@
  *  - MRD1 / MRD2 (qovoq chetidan qorachiq markazigacha, mm) — ptoz va qovoq retraksiyasi.
  *    O'lchov birligi: odam irisi (limbus) diametri ~11.7 mm (populyatsiya o'rtachasi).
  *  - Hirschberg testi: ekran yorug'ligining shox pardadagi aksi (refleks) iris markaziga
- *    nisbatan; ikki ko'z orasidagi farq 1 mm ≈ 7° (≈15Δ) og'ish.
+ *    nisbatan, BURUN tomonga yo'naltirilgan o'qda (kappa burchagi ikkala ko'zda bir xil
+ *    burunga siljitadi — kadr o'qida solishtirilsa, sog' ko'zda ham "farq" chiqardi).
+ *    Koeffitsient ~22 prizma dioptriyasi/mm (smartfon, iris markazi asosida — EyeTurn).
  *    Refleks topilmasa — iris markazining ko'z yorig'i o'rtasiga nisbatan holati.
  *  - Ko'z oqi (sklera) qizarishi va sarg'ayishi — CIELAB a* va b*, ikki ko'z farqi.
  *  - Qorachiq xiraligi (leykokoriya / yetilgan katarakta belgisi) — qorachiq va iris yorqinligi.
@@ -68,8 +70,12 @@ export interface EyeGeometry {
   mrd2: number
   fissureHeightMm: number
   fissureWidthMm: number
-  /** Iris markazining ko'z yorig'i o'rtasidan gorizontal siljishi, kadr o'qida (mm) */
+  /** Iris markazining ko'z yorig'i o'rtasidan gorizontal siljishi, kadr o'qida (mm) — qarash yo'nalishi */
   irisOffsetXmm: number
+  /** Xuddi shu siljish, burun tomoni musbat (mm). Yaqin nuqtaga qaraganda ikkala ko'z teng burunga buriladi */
+  irisOffsetNasalMm: number
+  /** Kadr x o'qidan burun o'qiga o'tkazish ishorasi (+1 yoki −1) */
+  nasalSign: number
 }
 
 export interface EyeColorStats {
@@ -93,10 +99,46 @@ export interface Finding {
   values: Partial<Record<Side | 'diff' | 'deg', number>>
   /** alignment uchun: qaysi usul ishlatildi */
   method?: 'reflex' | 'iris'
+  /**
+   * Natijaning barqarorligi: bir necha kadrdan nechtasi shu xulosaga keldi.
+   * high ≥80%, medium ≥60%, low — kadrlar bir-biriga zid (qayta olish kerak).
+   */
+  stability?: 'high' | 'medium' | 'low'
+  /** Shu xulosaga kelgan kadrlar ulushi (0..1) */
+  agreement?: number
+}
+
+/** Bosh holati (gradus): MediaPipe yuz transformatsiya matritsasidan. */
+export interface HeadPose {
+  yaw: number
+  pitch: number
+  roll: number
+}
+
+/** 4x4 transformatsiya matritsasi (ustun bo'yicha, MediaPipe) → burilish burchaklari. */
+export function poseFromMatrix(data: ArrayLike<number>): HeadPose {
+  const m = (r: number, c: number) => data[c * 4 + r]
+  const deg = 180 / Math.PI
+  const sy = Math.hypot(m(0, 0), m(1, 0))
+  return {
+    yaw: Math.atan2(-m(2, 0), sy) * deg,
+    pitch: Math.atan2(m(2, 1), m(2, 2)) * deg,
+    roll: Math.atan2(m(1, 0), m(0, 0)) * deg,
+  }
 }
 
 export interface QualityIssue {
-  id: 'no_face' | 'too_far' | 'dark' | 'bright' | 'blurry' | 'tilted' | 'turned' | 'eyes_closed' | 'not_looking'
+  id:
+    | 'no_face'
+    | 'too_far'
+    | 'dark'
+    | 'bright'
+    | 'blurry'
+    | 'tilted'
+    | 'turned'
+    | 'head_pitch'
+    | 'eyes_closed'
+    | 'not_looking'
 }
 
 export interface EyePhotoReport {
@@ -105,7 +147,19 @@ export interface EyePhotoReport {
   quality: QualityIssue[]
   /** 0..100 — natijaga ishonch (rasm sifati asosida) */
   confidence: number
+  pose?: HeadPose
+  /** Tahlilda ishlatilgan kadrlar soni (pirpiratganlari tashlab yuborilgandan keyin) */
+  framesUsed?: number
 }
+
+/** Hirschberg koeffitsienti: prizma dioptriyasi / mm (smartfon, iris markazi asosida) */
+export const HIRSCHBERG_PD_PER_MM = 22
+
+/** Bosh burilishi/egilishi chegarasi (gradus): undan katta bo'lsa qovoq va iris holati buziladi. */
+export const MAX_YAW_DEG = 12
+export const MAX_PITCH_DEG = 12
+/** Iris radiusi kamida shuncha piksel: 11.7 mm / 28 px ≈ 0.2 mm/px aniqlik. */
+export const MIN_IRIS_RADIUS_PX = 14
 
 // ───────────────────────── geometriya ─────────────────────────
 
@@ -204,8 +258,11 @@ export function computeEyeGeometry(
       mrd2,
       fissureHeightMm: mrd1 + mrd2,
       fissureWidthMm: widthPx * mmPerPx,
-      // rot() koordinatasi tashqi burchakdan ichkiga qarab o'sadi; kadr o'qiga qaytaramiz
-      irisOffsetXmm: (ic.x - midX) * mmPerPx * (inner.x >= outer.x ? 1 : -1),
+      // rot() ko'zni faqat tekislaydi (flip tufayli x doim kadrning o'ng tomoniga o'sadi) —
+      // demak (ic.x - midX) kadr o'qidagi siljish. Burun o'qiga ishora bilan o'tkaziladi.
+      irisOffsetXmm: (ic.x - midX) * mmPerPx,
+      irisOffsetNasalMm: (ic.x - midX) * mmPerPx * (inner.x >= outer.x ? 1 : -1),
+      nasalSign: inner.x >= outer.x ? 1 : -1,
     }
   }
   return out
@@ -353,7 +410,8 @@ function worst(...levels: FindingLevel[]): FindingLevel {
  *  - MRD1 normasi ~4–5 mm; ≤2 mm — ptoz; ikki ko'z farqi ≥2 mm klinik ahamiyatli.
  *    MediaPipe aniqligini (~0.5 mm) hisobga olib chegaralar biroz kengroq olingan.
  *  - MRD1 > 6.5 mm — yuqori qovoq retraksiyasi (masalan, qalqonsimon bez oftalmopatiyasi).
- *  - Hirschberg: refleks farqi 1 mm ≈ 7°; ≥1 mm — og'ish belgisi.
+ *  - Hirschberg: refleks farqi × 22 Δ/mm. ≥0.45 mm (~10Δ) — chegaraviy, ≥0.7 mm (~15Δ) — og'ish.
+ *    Shaxsiy koeffitsient ±4.5Δ farq qiladi — shuning uchun natija "belgi", aniq burchak emas.
  */
 export function buildFindings(eyes: Record<Side, EyeMeasure>): Finding[] {
   const { OD, OS } = eyes
@@ -381,8 +439,9 @@ export function buildFindings(eyes: Record<Side, EyeMeasure>): Finding[] {
 
   // Ko'zlar parallelligi
   if (OD.reflex && OS.reflex) {
+    // Burun o'qi: x musbat = burun tomoni. Kappa va konvergensiya ikkala ko'zda bir xil — ayirmada yo'qoladi
     const off = (e: EyeMeasure) => ({
-      x: (e.reflex!.x - e.irisCenter.x) * e.mmPerPx,
+      x: (e.reflex!.x - e.irisCenter.x) * e.mmPerPx * e.nasalSign,
       y: (e.reflex!.y - e.irisCenter.y) * e.mmPerPx,
     })
     const a = off(OD)
@@ -391,12 +450,13 @@ export function buildFindings(eyes: Record<Side, EyeMeasure>): Finding[] {
     findings.push({
       id: 'alignment',
       method: 'reflex',
-      level: d >= 1.0 ? 'attention' : d >= 0.6 ? 'borderline' : 'ok',
-      values: { diff: round1(d), deg: Math.round(d * 7) },
+      level: d >= 0.7 ? 'attention' : d >= 0.45 ? 'borderline' : 'ok',
+      values: { diff: round1(d), deg: Math.round(d * HIRSCHBERG_PD_PER_MM) },
     })
   } else {
-    // Refleks yo'q: iris holati (yorig' assimetriyasi ta'sir qiladi — chegara kengroq)
-    const d = Math.abs(OD.irisOffsetXmm - OS.irisOffsetXmm)
+    // Refleks yo'q: iris holati, burun o'qida (yaqin nuqtaga qarash — konvergensiya — ikkala
+    // ko'zni teng burunga buradi va ayirmada yo'qoladi). Yorig' assimetriyasi ta'sir qiladi — chegara kengroq
+    const d = Math.abs(OD.irisOffsetNasalMm - OS.irisOffsetNasalMm)
     findings.push({
       id: 'alignment',
       method: 'iris',
@@ -443,10 +503,10 @@ export function buildFindings(eyes: Record<Side, EyeMeasure>): Finding[] {
   return findings
 }
 
-export function assessQuality(eyes: Record<Side, EyeMeasure>): QualityIssue[] {
+export function assessQuality(eyes: Record<Side, EyeMeasure>, pose?: HeadPose): QualityIssue[] {
   const { OD, OS } = eyes
   const q: QualityIssue[] = []
-  if (Math.min(OD.irisRadiusPx, OS.irisRadiusPx) < 10) q.push({ id: 'too_far' })
+  if (Math.min(OD.irisRadiusPx, OS.irisRadiusPx) < MIN_IRIS_RADIUS_PX) q.push({ id: 'too_far' })
   const L = Math.min(OD.scleraL, OS.scleraL)
   if (Number.isFinite(L) && L < 42) q.push({ id: 'dark' })
   if (Number.isFinite(L) && L > 96) q.push({ id: 'bright' })
@@ -456,26 +516,29 @@ export function assessQuality(eyes: Record<Side, EyeMeasure>): QualityIssue[] {
   const tiltAbs = Math.min(Math.abs(tilt), Math.abs(180 - Math.abs(tilt)))
   if (tiltAbs > 8) q.push({ id: 'tilted' })
   const wr = OD.fissureWidthMm / OS.fissureWidthMm
-  if (wr < 0.8 || wr > 1.25) q.push({ id: 'turned' })
+  if (wr < 0.8 || wr > 1.25 || (pose && Math.abs(pose.yaw) > MAX_YAW_DEG)) q.push({ id: 'turned' })
+  if (pose && Math.abs(pose.pitch) > MAX_PITCH_DEG) q.push({ id: 'head_pitch' })
   if (Math.min(OD.fissureHeightMm, OS.fissureHeightMm) < 5.5) q.push({ id: 'eyes_closed' })
   if (Math.abs((OD.irisOffsetXmm + OS.irisOffsetXmm) / 2) > 2.2) q.push({ id: 'not_looking' })
   return q
 }
 
 /** Bitta kadrni tahlil qiladi. */
-export function analyzeFrame(px: Pixels, landmarks: Pt[]): EyePhotoReport | null {
+export function analyzeFrame(px: Pixels, landmarks: Pt[], pose?: HeadPose): EyePhotoReport | null {
   const geo = computeEyeGeometry(landmarks, px.width, px.height)
   if (!geo) return null
   const eyes = {
     OD: { ...geo.OD, ...measureEyeColor(px, geo.OD) },
     OS: { ...geo.OS, ...measureEyeColor(px, geo.OS) },
   }
-  const quality = assessQuality(eyes)
+  const quality = assessQuality(eyes, pose)
   return {
     eyes,
     findings: buildFindings(eyes),
     quality,
     confidence: Math.max(10, 100 - quality.length * 22),
+    pose,
+    framesUsed: 1,
   }
 }
 
@@ -485,17 +548,25 @@ export function analyzeFrame(px: Pixels, landmarks: Pt[]): EyePhotoReport | null
  */
 export function combineFrames(reports: EyePhotoReport[]): { report: EyePhotoReport; bestIndex: number } | null {
   if (!reports.length) return null
+  // 1) Pirpiratgan yoki ko'z yarim yumilgan kadrlar: yorig' balandligi eng kattasining 70% dan kam
+  const fissure = (r: EyePhotoReport) => Math.min(r.eyes.OD.fissureHeightMm, r.eyes.OS.fissureHeightMm)
+  const maxFissure = Math.max(...reports.map(fissure))
+  let kept = reports.map((r, i) => ({ r, i })).filter(({ r }) => fissure(r) >= maxFissure * 0.7)
+  // 2) Sifatsiz kadrlar (xira, bosh burilgan/egilgan) — yetarlicha yaxshisi qolsa tashlanadi
+  const bad = new Set<QualityIssue['id']>(['blurry', 'turned', 'head_pitch', 'tilted'])
+  const clean = kept.filter(({ r }) => !r.quality.some((q) => bad.has(q.id)))
+  if (clean.length >= 2) kept = clean
+
   const sharp = (r: EyePhotoReport) => Math.min(r.eyes.OD.sharpness, r.eyes.OS.sharpness)
-  let bestIndex = 0
-  reports.forEach((r, i) => {
-    if (sharp(r) > sharp(reports[bestIndex])) bestIndex = i
-  })
-  const base = reports[bestIndex]
-  const numericKeys: (keyof EyeColorStats | 'mrd1' | 'mrd2' | 'fissureHeightMm' | 'irisOffsetXmm')[] = [
+  let best = kept[0]
+  for (const k of kept) if (sharp(k.r) > sharp(best.r)) best = k
+  const base = best.r
+  const numericKeys: (keyof EyeColorStats | 'mrd1' | 'mrd2' | 'fissureHeightMm' | 'irisOffsetXmm' | 'irisOffsetNasalMm')[] = [
     'mrd1',
     'mrd2',
     'fissureHeightMm',
     'irisOffsetXmm',
+    'irisOffsetNasalMm',
     'scleraL',
     'scleraA',
     'scleraB',
@@ -506,27 +577,57 @@ export function combineFrames(reports: EyePhotoReport[]): { report: EyePhotoRepo
   for (const side of ['OD', 'OS'] as Side[]) {
     const merged: EyeMeasure = { ...base.eyes[side] }
     for (const k of numericKeys) {
-      const vals = reports.map((r) => r.eyes[side][k] as number).filter(Number.isFinite)
+      const vals = kept.map(({ r }) => r.eyes[side][k] as number).filter(Number.isFinite)
       ;(merged as unknown as Record<string, number>)[k] = median(vals)
     }
     eyes[side] = merged
   }
   // Refleks faqat ko'pchilik kadrda topilgan bo'lsa ishonchli
-  const withReflex = reports.filter((r) => r.eyes.OD.reflex && r.eyes.OS.reflex).length
-  if (withReflex * 2 < reports.length) {
+  const withReflex = kept.filter(({ r }) => r.eyes.OD.reflex && r.eyes.OS.reflex).length
+  if (withReflex * 2 < kept.length) {
     eyes.OD = { ...eyes.OD, reflex: null }
     eyes.OS = { ...eyes.OS, reflex: null }
   }
-  const quality = assessQuality(eyes)
+  const poses = kept.map(({ r }) => r.pose).filter((p): p is HeadPose => Boolean(p))
+  const pose = poses.length
+    ? {
+        yaw: median(poses.map((p) => p.yaw)),
+        pitch: median(poses.map((p) => p.pitch)),
+        roll: median(poses.map((p) => p.roll)),
+      }
+    : undefined
+  const quality = assessQuality(eyes, pose)
+  const findings = buildFindings(eyes).map((f) => withStability(f, kept.map(({ r }) => r)))
   return {
-    bestIndex,
+    bestIndex: best.i,
     report: {
       eyes,
-      findings: buildFindings(eyes),
+      findings,
       quality,
       confidence: Math.max(10, 100 - quality.length * 22),
+      pose,
+      framesUsed: kept.length,
     },
   }
+}
+
+const abnormalLevel = (l: FindingLevel) => l === 'borderline' || l === 'attention'
+
+/**
+ * Har bir kadrning o'z xulosasi bilan solishtiradi. Kadrlar zid bo'lsa (masalan, 3 tasida
+ * ptoz bor, 3 tasida yo'q) — natija "barqaror emas" deb belgilanadi, foydalanuvchiga
+ * qayta olish taklif qilinadi. Bitta kadrli tahlil (yuklangan rasm) — "medium".
+ */
+export function withStability(f: Finding, frames: EyePhotoReport[]): Finding {
+  if (frames.length < 3) return { ...f, stability: 'medium', agreement: 1 }
+  const target = abnormalLevel(f.level)
+  const votes = frames
+    .map((r) => r.findings.find((x) => x.id === f.id)?.level)
+    .filter((l): l is FindingLevel => Boolean(l) && l !== 'unknown')
+  if (!votes.length) return { ...f, stability: 'low', agreement: 0 }
+  const agreement = votes.filter((l) => abnormalLevel(l) === target).length / votes.length
+  const stability = agreement >= 0.8 ? 'high' : agreement >= 0.6 ? 'medium' : 'low'
+  return { ...f, stability, agreement: Math.round(agreement * 100) / 100 }
 }
 
 export function overallLevel(findings: Finding[]): FindingLevel {
