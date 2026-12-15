@@ -2,6 +2,7 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, Eye, Glasses, LogOut, Ruler, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
+import { distanceStatus } from '../lib/distanceGate'
 import { isEyeDebugEnabled } from '../lib/faceEyeGuard'
 import { playKioskPrompt, speakDynamicText, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import type { EyeCode, LangCode, LetterAlphabet, RingDirection, TestMethod } from '../types'
@@ -99,6 +100,9 @@ export function KioskPrepView({
   }, [reading.status])
   const cameraGuardOff = reading.status === 'unavailable' || (reading.status === 'initializing' && camInitTimedOut)
   const brightnessOk = reading.brightnessOk
+  // Kamera masofani o'lchay olsa: 1.5 m ±25% dan tashqarida test boshlanmaydi
+  const distStatus = camActive ? distanceStatus(reading.distanceCm, distanceCm) : 'unknown'
+  const distanceBlocked = distStatus === 'too_close' || distStatus === 'too_far'
   const [usesGlasses, setUsesGlasses] = useState<boolean>(Boolean(initialUsesGlasses))
   const [alphabet, setAlphabet] = useState<LetterAlphabet>(initialAlphabet)
   const [flags, setFlags] = useState<string[]>([])
@@ -131,7 +135,7 @@ export function KioskPrepView({
 
   if (emergencyModal) {
     return (
-      <div className="relative z-10 mx-auto flex h-full max-w-3xl items-center justify-center px-6">
+      <div className="relative z-10 mx-auto flex min-h-full max-w-3xl items-center justify-center px-6">
         <div className="kiosk-card w-full rounded-3xl border-red-200 p-8 text-center">
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-red-50 text-[#B42318]">
             <AlertTriangle size={34} />
@@ -172,7 +176,7 @@ export function KioskPrepView({
   }
 
   return (
-    <div className="relative z-10 mx-auto flex h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
+    <div className="relative z-10 mx-auto flex min-h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
       <header className="flex items-center justify-between border-b border-[var(--border)] pb-3.5">
         <div className="flex items-center gap-3">
           <BrandMark size={40} />
@@ -329,7 +333,7 @@ export function KioskPrepView({
                       key={rf.id}
                       type="button"
                       onClick={() => toggleFlag(rf.id)}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                      className={`min-h-[44px] rounded-xl border px-3.5 text-xs font-semibold ${
                         active ? 'border-red-400 bg-red-50 text-[#B42318]' : 'border-slate-200 bg-white text-[#14243A]'
                       }`}
                     >
@@ -439,14 +443,27 @@ export function KioskPrepView({
             </div>
           )}
 
+          {distanceBlocked && (
+            <div role="alert" className="rounded-xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-base font-extrabold text-amber-900">
+              {distStatus === 'too_close'
+                ? isRu
+                  ? `Слишком близко (${reading.distanceCm} см). Отойдите до ${distanceCm} см — к отметке на полу.`
+                  : `Juda yaqin (${reading.distanceCm} sm). ${distanceCm} sm ga — poldagi belgigacha orqaga yuring.`
+                : isRu
+                  ? `Слишком далеко (${reading.distanceCm} см). Подойдите до ${distanceCm} см — к отметке на полу.`
+                  : `Juda uzoq (${reading.distanceCm} sm). ${distanceCm} sm ga — poldagi belgigacha yaqinlashing.`}
+            </div>
+          )}
+
           {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base font-semibold text-[#B42318]">{error}</div>}
 
-          <div className="flex flex-wrap items-center gap-3 pt-1">
+          <div className="sticky bottom-0 z-20 -mx-3 flex flex-wrap items-center gap-3 rounded-2xl bg-white/95 px-3 py-2 backdrop-blur">
             <button
               type="button"
               onClick={startTest}
               disabled={
                 busy ||
+                distanceBlocked ||
                 (reading.status === 'initializing' && !camInitTimedOut) ||
                 reading.status === 'both_open' ||
                 reading.status === 'wrong_eye' ||

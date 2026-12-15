@@ -52,7 +52,7 @@ export function KioskMethodView({
     `${cardBase} ${selected === m ? 'border-[#008F87] ring-4 ring-[#DDF4F0]' : 'border-[var(--border)] hover:border-[#008F87]'}`
 
   return (
-    <div className="relative z-10 mx-auto flex h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
+    <div className="relative z-10 mx-auto flex min-h-full max-w-5xl flex-col justify-between px-6 py-5 sm:px-10">
       <header className="flex items-center justify-between border-b border-[var(--border)] pb-3.5">
         <div className="flex items-center gap-3">
           <BrandMark size={40} />
@@ -92,7 +92,7 @@ export function KioskMethodView({
           {isRu ? 'Нажмите удобный для вас способ' : 'O‘zingizga qulay usulni bosing'}
         </p>
 
-        <div className="mt-6 grid grid-cols-3 gap-4">
+        <div className={`mt-6 grid gap-4 ${gestureAvailable ? 'grid-cols-3' : 'mx-auto max-w-3xl grid-cols-2'}`}>
           <button type="button" onClick={() => choose('letters')} className={cardClass('letters')}>
             <div className="flex h-[88px] items-center font-display text-6xl font-extrabold tracking-[0.15em] text-[#14243A]">
               Ш Б
@@ -115,6 +115,8 @@ export function KioskMethodView({
             <Mic size={26} className="text-[#008F87]" aria-hidden="true" />
           </button>
 
+          {/* Qo'l ishorasi rejimi tayyor bo'lmaguncha karta ko'rsatilmaydi (demoda "tugallanmagan" ko'rinmasin) */}
+          {gestureAvailable && (
           <button
             type="button"
             onClick={() => gestureAvailable && choose('rings_gesture')}
@@ -136,6 +138,7 @@ export function KioskMethodView({
               </span>
             )}
           </button>
+          )}
         </div>
       </motion.div>
 

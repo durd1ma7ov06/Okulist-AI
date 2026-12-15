@@ -24,6 +24,7 @@ import {
   logMarToSnellen,
 } from '../lib/optotype'
 import { markKioskActivity } from '../lib/activity'
+import { distanceStatus, type DistanceStatus } from '../lib/distanceGate'
 import { playCue, playKioskPrompt, speakDynamicText, stopKioskSpeech, unlockKioskAudio } from '../lib/tts'
 import { matchLetterCommand } from '../lib/vocabMatcher'
 import type { EyeCode, EyeTestResultPayload, LangCode, LetterAlphabet, OptotypeLetter, RingDirection, RowTrialRecord } from '../types'
@@ -188,13 +189,25 @@ export function KioskVisionTestView({
   }, [eyeGuard.reading.status])
   const cameraGuardOff = eyeGuard.reading.status === 'unavailable'
 
+  // Masofa: 2 soniyadan ko'p noto'g'ri bo'lsa test pauzaga tushadi (bir lahzalik o'lchov xatosiga emas)
+  const liveDist: DistanceStatus = distanceStatus(eyeGuard.reading.distanceCm, Math.round(distanceMm / 10))
+  const [distWarning, setDistWarning] = useState<DistanceStatus | null>(null)
+  useEffect(() => {
+    if (liveDist === 'too_close' || liveDist === 'too_far') {
+      const id = window.setTimeout(() => setDistWarning(liveDist), 2000)
+      return () => window.clearTimeout(id)
+    }
+    setDistWarning(null)
+    return undefined
+  }, [liveDist])
+
   const stepsRef = useRef<RowTrialRecord[]>([])
   const reactionSumRef = useRef(0)
   const trialStartRef = useRef(performance.now())
   const totalTrialsRef = useRef(0)
   const completedRef = useRef(false)
   // Ko'z ogohlantirishi ham pauza: mikrofon, taymer va javob qabul qilish to'xtaydi
-  const paused = helpOpen || confirmExit || eyeGuardWarning !== null
+  const paused = helpOpen || confirmExit || eyeGuardWarning !== null || distWarning !== null
   const pausedRef = useRef(paused)
   pausedRef.current = paused
 
@@ -311,10 +324,18 @@ export function KioskVisionTestView({
   // Н va М aytilishi juda yaqin ("en" / "em"): ovoz shu juftlikni adashtirsa, birinchi marta
   // xato yozilmaydi — qayta so'raladi. Xodim tugmasi va klaviatura bunga kirmaydi.
   const confusedTrialRef = useRef<number | null>(null)
+  // Javob kelgan lahzada ko'z nazorati bir lahza adashsa (kaft siljishi, soya) javob tashlanmaydi:
+  // 1.5 s ushlab turiladi va holat tiklanishi bilan qabul qilinadi. Avval u jimgina yo'qolib,
+  // 12 s dan keyin "xato" deb yozilardi.
+  const pendingAnswerRef = useRef<{ label: string; fromVoice: boolean; at: number } | null>(null)
   const handleVoiceCommand = useCallback(
     (label: string, fromVoice = false) => {
       if (completedRef.current || pausedRef.current || advancingRef.current) return
-      if (!eyeAllowsAnswer(eyeStatusRef.current)) return
+      if (!eyeAllowsAnswer(eyeStatusRef.current)) {
+        pendingAnswerRef.current = { label, fromVoice, at: performance.now() }
+        return
+      }
+      pendingAnswerRef.current = null
       if (label === 'STOP') {
         setConfirmExit(true)
         return
@@ -352,6 +373,13 @@ export function KioskVisionTestView({
     },
     [currentDir, currentLetter, isRu, recordTrialOutcome, rings, staircase.totalShown],
   )
+
+  useEffect(() => {
+    const pending = pendingAnswerRef.current
+    if (!pending || !eyeAllowsAnswer(eyeGuard.reading.status)) return
+    pendingAnswerRef.current = null
+    if (performance.now() - pending.at <= 1500) handleVoiceCommand(pending.label, pending.fromVoice)
+  }, [eyeGuard.reading.status, handleVoiceCommand])
 
   const voice = useVoiceCommand({
     lang,
@@ -416,6 +444,11 @@ export function KioskVisionTestView({
         return
       }
       if (ev.key.length !== 1) return
+      // Lotin pultida «Ш» tugmasi yo'q: S (sh) yoki W bosilsa — «Ш» (Б/М/Н/К lotin harfi bilan ishlaydi)
+      if (alphabet === 'sivtsev' && /^[swSW]$/.test(ev.key)) {
+        handleVoiceCommand('Ш')
+        return
+      }
       const match = matchLetterCommand(ev.key, alphabet)
       if (match?.type === 'letter') handleVoiceCommand(match.letter)
     }
@@ -424,7 +457,7 @@ export function KioskVisionTestView({
   }, [alphabet, handleVoiceCommand, rings])
 
   return (
-    <div className="relative z-10 flex h-full w-full flex-col justify-between bg-white px-6 py-4 text-[#14243A] sm:px-10">
+    <div className="relative z-10 flex min-h-full w-full flex-col justify-between bg-white px-6 py-4 text-[#14243A] sm:px-10">
       <video ref={eyeGuard.videoRef} playsInline muted className="hidden" aria-hidden="true" />
       {eyeGuardWarning && (
         <div
@@ -452,6 +485,16 @@ export function KioskVisionTestView({
                 </span>
               )
             })}
+        </div>
+      )}
+      {distWarning && !eyeGuardWarning && (
+        <div role="alert" className="mb-2 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 text-center text-base font-extrabold text-amber-900">
+          <span className="mr-2 rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-extrabold uppercase text-white">
+            {isRu ? 'Пауза' : 'Test to‘xtatildi'}
+          </span>
+          {distWarning === 'too_close'
+            ? isRu ? `Слишком близко — отойдите к отметке ${(distanceMm / 1000).toFixed(1)} м.` : `Juda yaqin — ${(distanceMm / 1000).toFixed(1)} m belgigacha orqaga yuring.`
+            : isRu ? `Слишком далеко — подойдите к отметке ${(distanceMm / 1000).toFixed(1)} м.` : `Juda uzoq — ${(distanceMm / 1000).toFixed(1)} m belgigacha yaqinlashing.`}
         </div>
       )}
       {cameraGuardOff && (
@@ -517,7 +560,7 @@ export function KioskVisionTestView({
 
       {/* Center Single Optotype Card matching 01_qurilma_va_testlar.png Step 2 — readable at 1.5m */}
       <div className="flex flex-1 flex-col items-center justify-center py-2">
-        <div className="mb-4 font-display text-3xl font-extrabold text-[#14243A] sm:text-4xl">
+        <div className="mb-4 font-display text-3xl font-extrabold text-[#14243A] sm:text-4xl [@media(max-height:860px)]:mb-2 [@media(max-height:860px)]:text-2xl">
           {rings
             ? isRu
               ? 'Куда открыто кольцо? Скажите вслух.'
@@ -552,7 +595,7 @@ export function KioskVisionTestView({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0.2, scale: 0.96 }}
             transition={{ duration: 0.16 }}
-            className={`flex min-h-[200px] w-full max-w-[440px] items-center justify-center rounded-3xl border-2 px-8 py-6 transition-colors sm:min-h-[240px] sm:px-14 sm:py-8 ${
+            className={`flex min-h-[200px] w-full max-w-[440px] items-center justify-center rounded-3xl border-2 px-8 py-6 transition-colors sm:min-h-[240px] sm:px-14 sm:py-8 [@media(max-height:860px)]:min-h-[150px] [@media(max-height:860px)]:py-3 ${
               feedbackPulse === 'ok'
                 ? 'border-[#008F87] bg-[#DDF4F0]/55'
                 : feedbackPulse === 'miss'
@@ -594,14 +637,14 @@ export function KioskVisionTestView({
         )}
 
         {/* Glowing Center Circular Microphone Hub matching Mockup 01 Step 2 */}
-        <div className="mt-5 flex flex-col items-center gap-2">
+        <div className="mt-5 flex flex-col items-center gap-2 [@media(max-height:860px)]:mt-2">
           <div className="relative flex items-center justify-center">
             <span
-              className="absolute h-20 w-20 rounded-full bg-[#008F87]/15 transition-transform duration-100"
+              className="absolute h-20 w-20 rounded-full bg-[#008F87]/15 transition-transform duration-100 [@media(max-height:860px)]:h-14 [@media(max-height:860px)]:w-14"
               style={{ transform: `scale(${1 + voice.micLevel * 0.45})` }}
             />
             <div
-              className={`relative flex h-16 w-16 items-center justify-center rounded-full shadow-md transition ${
+              className={`relative flex h-16 w-16 items-center justify-center rounded-full shadow-md transition [@media(max-height:860px)]:h-12 [@media(max-height:860px)]:w-12 ${
                 statusMeta.bad ? 'bg-amber-600 text-white' : 'bg-[#008F87] text-white'
               }`}
             >
@@ -631,7 +674,7 @@ export function KioskVisionTestView({
                 if (rings) speakDynamicText(ringPrompt(eye, lang), lang, true)
                 else playKioskPrompt(eye === 'OD' ? 'va_od' : 'va_os', lang, true)
               }}
-              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-[#008F87]"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-slate-200 bg-white px-4 text-xs font-bold text-[#008F87]"
             >
               <Volume2 size={13} />
               <span>{isRu ? 'Инструкция' : 'Ovoz'}</span>
@@ -682,20 +725,19 @@ export function KioskVisionTestView({
                 >
                   {isRu ? 'Не видит' : 'Ko‘rmadi'}
                 </button>
+                {/* Shu qatorda: past ekranda ham aylantirmasdan ko'rinsin */}
+                <button
+                  type="button"
+                  onClick={onSkipAsIncomplete}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[var(--muted)] hover:text-[#14243A]"
+                >
+                  <SkipForward size={13} />
+                  <span>{isRu ? 'Пропустить (неполный)' : 'O‘tkazib yuborish'}</span>
+                </button>
               </div>
             </div>
           )}
 
-          {showOperatorKeys && (
-            <button
-              type="button"
-              onClick={onSkipAsIncomplete}
-              className="mt-1 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-1.5 text-xs font-bold text-[var(--muted)] hover:text-[#14243A]"
-            >
-              <SkipForward size={13} />
-              <span>{isRu ? 'Пропустить тест (неполный)' : 'Testni o‘tkazib yuborish'}</span>
-            </button>
-          )}
         </div>
       </div>
 
