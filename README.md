@@ -14,7 +14,7 @@ Okulist AI har bir ko‘zning ko‘rish o‘tkirligini alohida baholaydi, rangla
 | --- | --- |
 | [**Qurilma (kiosk)**](qurilma/README.md) | Tekshiruv bosqichlari, Golovin–Sivtsev zinapoyasi, ovoz, qo‘l ishorasi, ko‘z skaneri, kod tuzilmasi, **Raspberry Pi** stendiga o‘rnatish |
 | [**Sayt, Telegram bot va API**](sayt-va-bot/README.md) | 6 ta test, natijani baholash qoidalari, bot buyruqlari, rollar, arxitektura, API, xavfsizlik, deploy |
-| [**Kelajak rejasi**](KELAJAK.md) | Pilot, Qurilma 2.0, my.gov.uz va 083, kengayish, biznes model, xavflar |
+| [**Kelajak rejasi**](KELAJAK.md) | Pilot, Qurilma 2.0, **OneID va DMED** integratsiyasi, 083 ma’lumotnoma, **okulistga avtomatik yo‘naltirish**, biznes model, xavflar |
 
 > **Skrining natijasi** foydalanuvchiga qaysi bosqichda qiyinchilik kuzatilgani va qanday keyingi qadam tavsiya etilishini tushuntiradi. U tibbiy tashxis yoki oftalmolog ko‘rigi o‘rnini bosmaydi.
 

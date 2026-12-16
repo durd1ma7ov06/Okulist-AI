@@ -12,7 +12,8 @@ Bu hujjatda nima qurilgani, keyin nima qilinishi, qanday tartibda va har bosqich
 2. [Yo‘l xaritasi](#yol-xaritasi)
 3. [1-bosqich · Pilot](#1-bosqich--pilot-03-oy)
 4. [2-bosqich · Qurilma 2.0](#2-bosqich--qurilma-20-36-oy)
-5. [3-bosqich · Davlat tizimlariga ulanish](#3-bosqich--davlat-tizimlariga-ulanish-612-oy)
+5. [3-bosqich · OneID, DMED va davlat tizimlari](#3-bosqich--oneid-dmed-va-davlat-tizimlari-612-oy)
+   - [Okulistga yo‘naltirishni avtomatlashtirish](#okulistga-yonaltirishni-avtomatlashtirish)
 6. [4-bosqich · Kengayish](#4-bosqich--kengayish-12-oydan-keyin)
 7. [Texnik reja](#texnik-reja)
 8. [Biznes model](#biznes-model)
@@ -38,11 +39,11 @@ Bu hujjatda nima qurilgani, keyin nima qilinishi, qanday tartibda va har bosqich
 | --- | --- |
 | «Vaqtim yo‘q, navbatda turolmayman» | Qurilma navbat bo‘lgan joyga qo‘yiladi: dorixona, poliklinika |
 | «Dorixonaga, klinikaga qo‘ying» | Pilot dorixonada o‘tadi |
-| «Okulist fikri kerak» | Natijadan keyin okulistga yo‘llanma va chat. Keyingi qadam: xaritada eng yaqin okulist |
+| «Okulist fikri kerak» | Natijadan keyin okulistga yo‘llanma va chat. Keyingi qadam: [okulistga avtomatik yo‘naltirish](#okulistga-yonaltirishni-avtomatlashtirish) |
 | «Stend bo‘yimga to‘g‘ri kelmaydi» | Balandligi o‘zgaradigan stend ([2-bosqich](#2-bosqich--qurilma-20-36-oy)) |
 | «Shovqinda mikrofon eshitmaydi» | Yo‘naltirilgan mikrofon. Qo‘l ishorasi rejimi allaqachon bor |
 | «Nogironlar uchun ham qulay bo‘lsin» | Nogironlar aravachasidagi odam uchun pastroq ekran, ovozli yo‘riqnoma, xodim yordami rejimi |
-| «083 ma’lumotnoma uchun ham navbat» | Ko‘rish tekshiruvi qismini qurilmada bajarish ([3-bosqich](#3-bosqich--davlat-tizimlariga-ulanish-612-oy)) |
+| «083 ma’lumotnoma uchun ham navbat» | Ko‘rish tekshiruvi qismini qurilmada bajarish ([3-bosqich](#3-bosqich--oneid-dmed-va-davlat-tizimlari-612-oy)) |
 
 ---
 
@@ -53,7 +54,7 @@ timeline
   title Okulist AI · 2027
   0–3 oy : Pilot dorixonada (Urganch) : Okulist bilan solishtirish (30–50 kishi) : Haqiqiy ovozlarda aniqlik
   3–6 oy : Qurilma 2.0 — Raspberry Pi stendi : Bo‘yga moslashadigan stend, kamera, mikrofon : Xaritada eng yaqin okulist : Click/Payme
-  6–12 oy : my.gov.uz — natija shaxsiy kabinetda : 083 ma’lumotnoma uchun ko‘rish qismi : Sertifikat
+  6–12 oy : OneID orqali kirish : DMED — natija elektron tibbiy kartaga : my.gov.uz va 083 ma’lumotnoma : Okulistga avtomatik yo‘naltirish : Sertifikat
   12+ oy : Viloyatlar bo‘yicha qurilmalar : Maktab va korxona skriningi (B2B, B2G) : Bo‘y, vazn va boshqa o‘lchovlar
 ```
 
@@ -106,15 +107,40 @@ Shu bosqichda saytga ham:
 
 ---
 
-## 3-bosqich · Davlat tizimlariga ulanish (6–12 oy)
+## 3-bosqich · OneID, DMED va davlat tizimlari (6–12 oy)
 
 | Integratsiya | Odamga foydasi | Shart |
 | --- | --- | --- |
+| **OneID** (yagona identifikatsiya tizimi) | Saytga va qurilmaga OneID orqali kirish. Natija aniq shaxsga bog‘lanadi, telefon raqami va SMS kod kerak bo‘lmaydi | OneID’ga ulanish uchun ariza va texnik kelishuv |
+| **DMED** (elektron tibbiy karta) | Ko‘rish tekshiruvi natijasi odamning elektron tibbiy kartasiga **to‘g‘ridan-to‘g‘ri** tushadi. Oilaviy shifokor va okulist uni qog‘ozsiz ko‘radi | Sog‘liqni saqlash vazirligi ruxsati, odamning roziligi, ma’lumot almashish standarti |
 | **my.gov.uz** | Natija shaxsiy kabinetda saqlanadi, qog‘oz kerak emas | Davlat xizmatlari bilan kelishuv, API ruxsati |
-| **083 ma’lumotnoma** (haydovchilar tibbiy ko‘rigi) | Ma’lumotnomaning ko‘rish tekshiruvi qismi navbatsiz bajariladi | Sog‘liqni saqlash vazirligi ruxsati. Yakuniy xulosani shifokor beradi |
+| **083 ma’lumotnoma** (haydovchilar tibbiy ko‘rigi) | Ma’lumotnomaning ko‘rish tekshiruvi qismi navbatsiz bajariladi, natija DMED orqali shifokorga boradi | Sog‘liqni saqlash vazirligi ruxsati. Yakuniy xulosani shifokor beradi |
 | **Tibbiy sertifikat** | Klinika va davlat muassasalari qurilmani rasman ishlata oladi | Klinik solishtirish natijalari (1-bosqich) |
 
-> Qurilma 083 ma’lumotnomani **bermaydi**. U faqat ko‘rish tekshiruvi qismini tezlashtiradi, qaror shifokorda qoladi.
+> Qurilma 083 ma’lumotnomani **bermaydi** va tashxis qo‘ymaydi. DMED’ga «skrining natijasi» sifatida yoziladi, xulosa va qaror shifokorda qoladi.
+
+### Okulistga yo‘naltirishni avtomatlashtirish
+
+Hozir natijadan keyin odam okulistni o‘zi qidiradi. Maqsad — natija chiqishi bilan okulistgacha bo‘lgan yo‘l o‘zi qurilsin:
+
+```mermaid
+flowchart LR
+  A[Natija:<br/>sariq yoki qizil] --> B[Eng yaqin okulist<br/>xaritada]
+  B --> C[Qabulga yozilish<br/>bir tugma bilan]
+  C --> D[Okulistga PDF va<br/>natija — rozilik bilan]
+  D --> E[DMED’ga yozuv]
+  E --> F[Bot eslatadi va<br/>borgan-bormaganini so‘raydi]
+```
+
+| Qadam | Hozir bor | Qo‘shiladi |
+| --- | --- | --- |
+| Natijaga qarab muddat | Natija rangiga qarab tavsiya va bot eslatmasi: shoshilinch — 1 kun, qizil — 7 kun, sariq — 45 kun | — |
+| Okulistni topish | Hudud bo‘yicha tasdiqlangan okulistlar ro‘yxati va chat | Xaritada eng yaqin okulist, ish vaqti va narxi |
+| Qabulga yozilish | Yo‘q | Klinika bilan kelishilgan bo‘sh vaqtga bir tugma bilan yozilish |
+| Natijani okulistga yuborish | Rozilik bilan okulist natijani saytda ko‘radi | PDF va natija qabuldan oldin okulistga avtomatik boradi, DMED orqali ham |
+| Borganini tekshirish | Bot eslatadi, hamkor `/confirm` bilan tasdiqlaydi | Okulist xulosasi tizimga qaytadi, keyingi tekshiruv muddati o‘zi belgilanadi |
+
+**O‘lchanadigan natija:** yo‘llanma olganlarning qanchasi haqiqatan okulistga bordi. Bu loyihaning asosiy ko‘rsatkichi.
 
 ---
 
