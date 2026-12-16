@@ -485,6 +485,19 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
 
   useEffect(() => stopCamera, [stopCamera])
 
+  // Yuz modeli sahifa ochilishi bilan tayyorlanadi: odam yo'riqnomani o'qiguncha GPU/WASM ishga
+  // tushadi va «Kamerani ochish» bosilganda kutish bo'lmaydi.
+  const [modelReady, setModelReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    getSharedFaceLandmarker()
+      .then(() => alive && setModelReady(true))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
   // ── AI ikkinchi fikri ──
   const [aiAvailable, setAiAvailable] = useState(false)
   const [aiState, setAiState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
@@ -625,22 +638,20 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
       return
     }
     setStage('camera')
+    // Model fonda yuklanadi; kamera tasviri uni kutmasdan darhol chiqadi
+    const model = getSharedFaceLandmarker()
+    model.catch(() => undefined)
     try {
-      // Model va kamerani parallel tayyorlaymiz
-      const [stream] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } },
-        }),
-        getSharedFaceLandmarker(),
-      ])
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } },
+      })
       streamRef.current = stream
       const v = videoRef.current
       if (v) {
         v.srcObject = stream
         await v.play().catch(() => undefined)
       }
-      void liveTick()
     } catch (e) {
       console.warn('[eyePhoto] kamera xatosi', e)
       setError(
@@ -650,7 +661,23 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
       )
       setStage('error')
       stopCamera()
+      return
     }
+    try {
+      await model
+      setModelReady(true)
+    } catch (e) {
+      console.warn('[eyePhoto] model yuklanmadi', e)
+      setError(
+        ru
+          ? 'Модуль анализа не загрузился. Проверьте интернет или загрузите фото.'
+          : "Tahlil moduli yuklanmadi. Internetni tekshiring yoki rasm yuklang.",
+      )
+      setStage('error')
+      stopCamera()
+      return
+    }
+    if (streamRef.current) void liveTick()
   }, [liveTick, ru, stopCamera])
 
   const onFile = useCallback(
@@ -818,11 +845,15 @@ export function EyePhotoAnalysisView({ lang, onBack, onStartLetters, onOpenDocto
               </svg>
               <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 bg-gradient-to-t from-black/75 to-transparent px-4 pb-4 pt-10 text-center text-white">
                 <p className="text-sm font-bold" aria-live="polite">
-                  {liveIssues.length === 0
+                  {!modelReady
                     ? ru
-                      ? 'Отлично, не двигайтесь…'
-                      : "Zo'r, qimirlamang…"
-                    : t(QUALITY_TEXT[liveIssues[0].id])}
+                      ? 'Сканер готовится…'
+                      : 'Skaner tayyorlanmoqda…'
+                    : liveIssues.length === 0
+                      ? ru
+                        ? 'Отлично, не двигайтесь…'
+                        : "Zo'r, qimirlamang…"
+                      : t(QUALITY_TEXT[liveIssues[0].id])}
                 </p>
                 <div className="h-1.5 w-40 overflow-hidden rounded-full bg-white/25">
                   <div className="h-full rounded-full bg-teal-400 transition-[width] duration-200" style={{ width: `${steadyPct * 100}%` }} />

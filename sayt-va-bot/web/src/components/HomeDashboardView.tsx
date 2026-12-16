@@ -18,9 +18,10 @@ import {
   UserCheck,
   ScanEye,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { translations } from '../i18n/translations'
 import { downloadReportPdf } from '../lib/api'
+import { prefetchFaceAssets } from '../lib/faceEyeGuard'
 import type { HistoryItem, LangCode, Profile, Severity } from '../types'
 
 interface HomeDashboardViewProps {
@@ -99,6 +100,18 @@ export function HomeDashboardView({
   onOpenDoctorChat,
   onOpenProfile,
 }: HomeDashboardViewProps) {
+  // Bosh sahifadan ham ko'z skaneri ochiladi: kamera tahlili fayllari (~8 MB) oldindan keshga
+  // olinadi. Trafik tejash rejimida va internetsiz yuklanmaydi (TestsHubView bilan bir xil).
+  useEffect(() => {
+    if (!navigator.onLine) return
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+    if (saveData) return
+    const id = window.setTimeout(() => {
+      prefetchFaceAssets().catch(() => undefined)
+    }, 2500)
+    return () => window.clearTimeout(id)
+  }, [])
+
   const isRu = lang === 'ru'
   const t = translations[lang]
   const [pdfErr, setPdfErr] = useState<string | null>(null)

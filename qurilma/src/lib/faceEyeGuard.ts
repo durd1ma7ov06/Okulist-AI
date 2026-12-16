@@ -158,7 +158,27 @@ const CDN_FETCH_TIMEOUT_MS = 40000
 /** GPU ishga tushishi ba'zi Windows/iPad drayverlarida qotadi: shundan keyin CPU sinab ko'riladi.
  *  Bu vaqtga endi yuklab olish kirmaydi: fayllar oldindan keshga olinadi. Avval WASM 10 s da
  *  yuklanib ulgurmasa, "GPU ishlamadi" deb xuddi shu 14 MB qaytadan yuklanardi. */
-const GPU_INIT_TIMEOUT_MS = 10000
+const GPU_INIT_TIMEOUT_MS = 6000
+/** GPU bir marta qotib qolgan kompyuterda keyingi safar to'g'ridan-to'g'ri CPU ishlatiladi (7 kun). */
+const GPU_FAIL_KEY = 'okulist_face_gpu_failed_at'
+const GPU_FAIL_TTL_MS = 7 * 24 * 3600 * 1000
+
+function gpuRecentlyFailed(): boolean {
+  try {
+    const t = Number(localStorage.getItem(GPU_FAIL_KEY))
+    return t > 0 && Date.now() - t < GPU_FAIL_TTL_MS
+  } catch {
+    return false
+  }
+}
+
+function rememberGpuFailure(): void {
+  try {
+    localStorage.setItem(GPU_FAIL_KEY, String(Date.now()))
+  } catch {
+    /* maxfiy rejim: eslab qolinmaydi */
+  }
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -236,10 +256,13 @@ export async function getSharedFaceLandmarker(): Promise<FaceLandmarker> {
     }
     sharedLandmarkerPromise = (async () => {
       const vision = await prefetchFaceAssets()
-      try {
-        return await withTimeout(create('GPU', vision), GPU_INIT_TIMEOUT_MS, 'GPU')
-      } catch (err) {
-        console.warn('[faceEyeGuard] GPU ishga tushmadi, CPU sinab ko\'rilmoqda:', err)
+      if (!gpuRecentlyFailed()) {
+        try {
+          return await withTimeout(create('GPU', vision), GPU_INIT_TIMEOUT_MS, 'GPU')
+        } catch (err) {
+          rememberGpuFailure()
+          console.warn('[faceEyeGuard] GPU ishga tushmadi, CPU sinab ko\'rilmoqda:', err)
+        }
       }
       try {
         return await create('CPU', vision)

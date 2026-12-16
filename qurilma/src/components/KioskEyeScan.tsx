@@ -416,6 +416,18 @@ export function KioskEyeScan({ lang, onBack, onComplete }: Props) {
 
   useEffect(() => stopCamera, [stopCamera])
 
+  // Model odatda bosh ekranda oldindan tayyorlanadi; tayyor bo'lmasa — kamera baribir darhol ochiladi
+  const [modelReady, setModelReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    getSharedFaceLandmarker()
+      .then(() => alive && setModelReady(true))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [])
+
   // ── AI ikkinchi fikri ──
   const [aiAvailable, setAiAvailable] = useState(false)
   const [aiState, setAiState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
@@ -613,9 +625,10 @@ export function KioskEyeScan({ lang, onBack, onComplete }: Props) {
       return
     }
     setStage('camera')
+    // Kamera tasviri modelni kutmasdan darhol chiqadi; tahlil model tayyor bo'lgach boshlanadi
+    const model = getSharedFaceLandmarker()
+    model.catch(() => undefined)
     try {
-      await getSharedFaceLandmarker()
-      if (current !== generation.current) return
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false, video: { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 } },
       })
@@ -631,6 +644,9 @@ export function KioskEyeScan({ lang, onBack, onComplete }: Props) {
       v.srcObject = stream
       await v.play()
       if (current !== generation.current) return
+      await model
+      if (current !== generation.current) return
+      setModelReady(true)
       void liveTick()
     } catch (e) {
       if (current !== generation.current) return
@@ -790,11 +806,15 @@ export function KioskEyeScan({ lang, onBack, onComplete }: Props) {
               </svg>
               <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 bg-gradient-to-t from-black/75 to-transparent px-4 pb-4 pt-10 text-center text-white">
                 <p className="text-sm font-bold" aria-live="polite">
-                  {liveIssues.length === 0
+                  {!modelReady
                     ? ru
-                      ? 'Отлично, не двигайтесь…'
-                      : "Zo'r, qimirlamang…"
-                    : t(QUALITY_TEXT[liveIssues[0].id])}
+                      ? 'Сканер готовится…'
+                      : 'Skaner tayyorlanmoqda…'
+                    : liveIssues.length === 0
+                      ? ru
+                        ? 'Отлично, не двигайтесь…'
+                        : "Zo'r, qimirlamang…"
+                      : t(QUALITY_TEXT[liveIssues[0].id])}
                 </p>
                 <div className="h-1.5 w-40 overflow-hidden rounded-full bg-white/25">
                   <div className="h-full rounded-full bg-teal-400 transition-[width] duration-200" style={{ width: `${steadyPct * 100}%` }} />

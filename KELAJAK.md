@@ -24,14 +24,29 @@ Bu hujjatda nima qurilgani, keyin nima qilinishi, qanday tartibda va har bosqich
 
 ## Hozir qayerdamiz
 
-| Tayyor va ishlab turibdi | Hali yo‘q |
+### ✅ Tayyor va ishlab turibdi
+
+| Yo‘nalish | Holat |
 | --- | --- |
-| Sayt va Telegram Mini App: 6 ta test, ko‘z surati tahlili, PDF, eslatma, okulist bilan chat | Natijaning okulist tekshiruvi bilan solishtirilishi (klinik tasdiq) |
-| Qurilma (iPad): harf, halqa (ovoz), halqa (qo‘l ishorasi), rang testi, ko‘z skaneri, QR | Haqiqiy odamlar ovozida aniqlik o‘lchovi |
-| Ovozdan harfni tanish: 58,5% → **90,5%** (sintetik ovozlar), yangi ovozlarda 76,4% | Raspberry Pi stendida sinov |
-| 593 ta avtomatik test (API 210, sayt 171, qurilma 212) | To‘lov tizimi, sertifikat |
-| Ikki server, avtomatik deploy, orqaga qaytarish, kunlik zaxira | Davlat tizimlari bilan integratsiya |
-| Suhbatlar: Urganch (7 kishi, jurnal) va Toshkent (15-dekabr, 10 kishi) | Hamkor bilan imzolangan shartnoma |
+| **Sayt va Telegram Mini App** | 6 ta test, ko‘z surati tahlili, PDF, eslatma, okulist bilan chat |
+| **Qurilma (iPad)** | Harf, halqa (ovoz), halqa (qo‘l ishorasi), rang testi, ko‘z skaneri, QR → Telegram PDF |
+| **Ovozdan harfni tanish** | 58,5% → **90,5%** (306 ta sintetik ovoz), sozlashda ishlatilmagan 402 ta yangi ovozda 76,4% |
+| **Haqiqiy ovozlar** | Jamoa va ishtirokchilarning **241 ta** ovozli javobi qurilma va saytda qayd etilgan (29-noyabr – 16-dekabr) |
+| **Raspberry Pi stendi** | Qurilma dasturi Pi’da ishlashga tayyor: kiosk rejimi, kamera va mikrofon ruxsati, avtomatik ishga tushish — [`qurilma/raspberry/`](qurilma/raspberry/) |
+| **Sifat** | 593 ta avtomatik test (API 210, sayt 171, qurilma 212) |
+| **Infratuzilma** | Ikki server, avtomatik deploy, xatoda orqaga qaytarish, kunlik zaxira |
+| **Foydalanuvchilar bilan ishlash** | Suhbatlar: Urganch (7 kishi, jurnal) va Toshkent (15-dekabr, 10 kishi, qurilmada sinov) |
+
+### 🔜 Keyingi asosiy qadamlar
+
+| Yo‘nalish | Nima qilinadi |
+| --- | --- |
+| **083 ma’lumotnoma** | Ko‘rish tekshiruvi qismi navbatsiz, natija shifokorga DMED orqali boradi ([3-bosqich](#3-bosqich--oneid-dmed-va-davlat-tizimlari-612-oy)) |
+| **OneID** | Saytga va qurilmaga OneID orqali kirish, natija aniq shaxsga bog‘lanadi |
+| **DMED** | Skrining natijasi elektron tibbiy kartaga to‘g‘ridan-to‘g‘ri tushadi |
+| **Okulistga avtomatik yo‘naltirish** | Xarita → qabulga yozilish → PDF okulistga → bot kuzatadi ([batafsil](#okulistga-yonaltirishni-avtomatlashtirish)) |
+
+Shular bilan birga pilotda: okulist tekshiruvi bilan klinik solishtirish (30–50 kishi), Pi stendini apparatda sinash, Click/Payme to‘lovi va hamkor bilan shartnoma.
 
 **Suhbatlarda eshitganlarimiz va ularga javobimiz:**
 
