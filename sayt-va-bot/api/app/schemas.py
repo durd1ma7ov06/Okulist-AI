@@ -183,6 +183,7 @@ class MeOverviewOut(BaseModel):
 
 class SessionCreateRequest(BaseModel):
     profile_id: str
+    client_source: Literal["web", "miniapp"] | None = None
     org_id: str | None = None
     session_kind: SessionKind = "combined"
     calibration_method: CalibrationMethod = "estimated"

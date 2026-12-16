@@ -91,6 +91,23 @@ _fail_times: list[float] = []
 _open_until = 0.0
 _BREAK_AFTER = 3
 _BREAK_FOR_S = 300.0
+# Kvota tugasa (HTTP 429) u bir necha daqiqada tiklanmaydi: darhol uzoqroq o'chiramiz va zaxira modelini
+# (o'sha kalit, o'sha kvota) sinab o'tirmaymiz. 15-dekabr prod logi: 429 dan keyin ham har skaner
+# 2 ta model bilan qayta urinardi, bir marta foydalanuvchi 20 s kutdi.
+_QUOTA_BREAK_S = 1800.0
+# Birinchi model shuncha soniyadan sekin xato bersa (timeout), zaxira modelini kutmaymiz.
+_FALLBACK_MAX_ELAPSED_S = 5.0
+
+
+class QuotaExceeded(RuntimeError):
+    """Gemini HTTP 429: kalitning kvotasi tugagan."""
+
+
+def _trip(seconds: float, reason: str) -> None:
+    global _open_until
+    with _lock:
+        _open_until = max(_open_until, time.monotonic() + seconds)
+    log.warning("eye_vision: %s — %ds o'chirildi", reason, int(seconds))
 
 
 def _record(ok: bool) -> None:
@@ -177,8 +194,10 @@ def _call_gemini(model: str, od: bytes, os_: bytes, metrics: dict, settings) -> 
         url,
         json=payload,
         headers={"x-goog-api-key": settings.eye_vision_api_key.strip()},
-        timeout=float(getattr(settings, "eye_vision_timeout_s", 20.0)),
+        timeout=float(getattr(settings, "eye_vision_timeout_s", 12.0)),
     )
+    if resp.status_code == 429:
+        raise QuotaExceeded("HTTP 429")
     if resp.status_code != 200:
         raise RuntimeError(f"HTTP {resp.status_code}")
     data = resp.json()
@@ -200,7 +219,14 @@ def analyze_eyes(od_jpeg: bytes, os_jpeg: bytes, metrics: dict, settings) -> dic
             _record(True)
             log.info("eye_vision ok model=%s %.1fs urgency=%s", model, time.monotonic() - t0, out["urgency"])
             return {**out, "model": model}
-        except Exception as exc:  # tarmoq, kvota, noto'g'ri JSON
-            log.warning("eye_vision xato model=%s %.1fs: %s", model, time.monotonic() - t0, type(exc).__name__ + ": " + str(exc)[:120])
+        except QuotaExceeded:
+            log.warning("eye_vision xato model=%s %.1fs: kvota tugagan (HTTP 429)", model, time.monotonic() - t0)
+            _trip(_QUOTA_BREAK_S, "Gemini kvotasi tugagan (429)")
+            return None
+        except Exception as exc:  # tarmoq, server xatosi, noto'g'ri JSON
+            elapsed = time.monotonic() - t0
+            log.warning("eye_vision xato model=%s %.1fs: %s", model, elapsed, type(exc).__name__ + ": " + str(exc)[:120])
+            if elapsed > _FALLBACK_MAX_ELAPSED_S:
+                break  # sekin xato (timeout): foydalanuvchi zaxira modelini ham kutib qolmasin
     _record(False)
     return None

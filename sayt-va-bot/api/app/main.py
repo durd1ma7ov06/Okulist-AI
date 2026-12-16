@@ -1262,6 +1262,7 @@ async def create_session(
         px_per_mm=body.px_per_mm,
         input_mode=body.input_mode,
         app_version=body.app_version,
+        client_source=body.client_source,
     )
     db.add(sess)
     await db.commit()
@@ -1394,7 +1395,9 @@ async def finish_session(
         try:
             from app.services.pdf_report import generate_session_pdf
 
-            pdf_bytes = generate_session_pdf(
+            # PDF (shrift, rasm) CPU ishi: alohida oqimda, aks holda shu vaqt butun API qotib turadi
+            pdf_bytes = await run_in_threadpool(
+                generate_session_pdf,
                 session_id=sess.id,
                 profile_name=profile.display_name or "Foydalanuvchi",
                 birth_year=profile.birth_year,
@@ -1562,7 +1565,9 @@ async def download_report_pdf(
             "updated_at": rv.updated_at.strftime("%Y-%m-%d %H:%M"),
         }
 
-    pdf_bytes = generate_session_pdf(
+    # PDF (shrift, rasm) CPU ishi: alohida oqimda, aks holda shu vaqt butun API qotib turadi
+    pdf_bytes = await run_in_threadpool(
+        generate_session_pdf,
         session_id=sess.id,
         profile_name=profile.display_name or "Foydalanuvchi",
         birth_year=profile.birth_year,

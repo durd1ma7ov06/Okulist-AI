@@ -1,6 +1,7 @@
 """Offline bot onboarding smoke test; uses a temporary SQLite database."""
 
 import asyncio
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import tempfile
@@ -15,6 +16,7 @@ async def main() -> None:
 
         from app.db import AsyncSessionLocal, Profile, User, engine, init_bot_db
         from app.main import cmd_code, cmd_profile, cmd_start
+        from app.usage import UsageEvent
         from sqlalchemy import select
 
         await init_bot_db()
@@ -28,6 +30,9 @@ async def main() -> None:
                     username="ali_kozim",
                 )
                 self.text = "/start"
+                self.chat = SimpleNamespace(id=self.from_user.id)
+                self.message_id = 101
+                self.date = datetime.now(timezone.utc)
                 self.sent = []
 
             async def answer(self, text, **kwargs):
@@ -49,6 +54,10 @@ async def main() -> None:
 
         assert_single_miniapp_button()
 
+        await cmd_start(message)  # redelivery
+        message.message_id += 1
+        await cmd_start(message)  # second real start by the same person
+
         async with AsyncSessionLocal() as db:
             user = (await db.execute(select(User).where(User.telegram_id == 44332211))).scalar_one()
             profile = (await db.execute(select(Profile).where(Profile.user_id == user.id))).scalar_one()
@@ -69,6 +78,11 @@ async def main() -> None:
         await cmd_profile(message)
         assert "Ali Valiyev" in message.sent[-1][0]
         assert_single_miniapp_button()
+
+        async with AsyncSessionLocal() as db:
+            starts = (await db.scalars(select(UsageEvent))).all()
+            assert len(starts) == 2
+            assert all(s.source == "bot" and s.kind == "start" and s.user_id == user.id for s in starts)
 
         from datetime import datetime as _dt
 

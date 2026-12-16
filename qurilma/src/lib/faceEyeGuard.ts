@@ -1,5 +1,5 @@
 // MediaPipe (~0.5 MB) faqat test boshlanganda yuklanadi: asosiy sahifa tezroq ochiladi.
-import type { FaceLandmarker, FaceLandmarkerResult } from '@mediapipe/tasks-vision'
+import type { FaceLandmarker, FaceLandmarkerResult, FilesetResolver } from '@mediapipe/tasks-vision'
 
 export type EyeCoverGuardStatus =
   | 'initializing'
@@ -140,16 +140,24 @@ export function isEyeDebugEnabled(): boolean {
 }
 
 let sharedLandmarkerPromise: Promise<FaceLandmarker> | null = null
+let warmFilesetPromise: Promise<WasmFileset> | null = null
+
+type WasmFileset = Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>
 
 // .bin: Cloudflare bu kengaytmani standart keshlaydi (.task esa har safar Sidneydan yuklanardi)
 const MODEL_URL = '/models/face_landmarker.bin'
 
-// WASM (14,6 MB) avval o'z serverimizdan olinadi: nginx 30 kun keshlaydi, tashqi CDN sekin
-// yoki bloklangan tarmoqda kamera "tayyorlanmoqda" holatida qotib qolmaydi. CDN — zaxira.
+// WASM 14,6 MB (siqilganda ~4 MB). 15-dekabr o'lchovi (Toshkent tarmog'i): o'z serverimizdan
+// (Sidney; Cloudflare .wasm ni keshlamaydi) 213 s da ham to'liq kelmadi, jsDelivr CDN dan 4–12 s.
+// Shuning uchun avval CDN; u bloklangan yoki sekin bo'lsa — o'z serverimiz (zaxira).
 const LOCAL_WASM_URL = '/mediapipe/wasm'
 const MEDIAPIPE_WASM_URL =
   'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm'
-/** GPU ishga tushishi ba'zi Windows/iPad drayverlarida qotadi: shundan keyin CPU sinab ko'riladi. */
+/** CDN dan WASM shu vaqt ichida to'liq kelmasa, o'z serverimizga o'tamiz. */
+const CDN_FETCH_TIMEOUT_MS = 40000
+/** GPU ishga tushishi ba'zi Windows/iPad drayverlarida qotadi: shundan keyin CPU sinab ko'riladi.
+ *  Bu vaqtga endi yuklab olish kirmaydi: fayllar oldindan keshga olinadi. Avval WASM 10 s da
+ *  yuklanib ulgurmasa, "GPU ishlamadi" deb xuddi shu 14 MB qaytadan yuklanardi. */
 const GPU_INIT_TIMEOUT_MS = 10000
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -168,11 +176,52 @@ function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   })
 }
 
+/** Faylni to'liq yuklab brauzer keshiga qo'yadi (MediaPipe keyin uni keshdan oladi). */
+async function fetchFully(url: string, timeoutMs?: number): Promise<void> {
+  const ctrl = new AbortController()
+  const id = timeoutMs ? window.setTimeout(() => ctrl.abort(), timeoutMs) : 0
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, credentials: 'same-origin' })
+    if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`)
+    await res.arrayBuffer()
+  } finally {
+    if (id) window.clearTimeout(id)
+  }
+}
+
+/**
+ * Kamera tahlili fayllarini (WASM + yuz modeli) oldindan yuklaydi — bir marta.
+ * Test ekrani ochilishi bilan chaqirish mumkin: odam yo'riqnomani o'qiguncha fayllar tayyor bo'ladi.
+ */
+export function prefetchFaceAssets(): Promise<WasmFileset> {
+  if (!warmFilesetPromise) {
+    warmFilesetPromise = (async () => {
+      const { FilesetResolver } = await import('@mediapipe/tasks-vision')
+      // Model Cloudflare keshidan keladi; xato bo'lsa MediaPipe o'zi qayta so'raydi
+      const model = fetchFully(MODEL_URL).catch(() => undefined)
+      let fileset: WasmFileset
+      try {
+        fileset = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL)
+        await fetchFully(fileset.wasmBinaryPath, CDN_FETCH_TIMEOUT_MS)
+      } catch (err) {
+        console.warn('[faceEyeGuard] CDN dan WASM kelmadi, o\'z serverimizdan olinadi:', err)
+        fileset = await FilesetResolver.forVisionTasks(LOCAL_WASM_URL)
+        await fetchFully(fileset.wasmBinaryPath).catch(() => undefined)
+      }
+      await model
+      return fileset
+    })().catch((err) => {
+      warmFilesetPromise = null
+      throw err
+    })
+  }
+  return warmFilesetPromise
+}
+
 export async function getSharedFaceLandmarker(): Promise<FaceLandmarker> {
   if (!sharedLandmarkerPromise) {
-    const create = async (delegate: 'GPU' | 'CPU', wasmUrl: string) => {
-      const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision')
-      const vision = await FilesetResolver.forVisionTasks(wasmUrl)
+    const create = async (delegate: 'GPU' | 'CPU', vision: WasmFileset) => {
+      const { FaceLandmarker } = await import('@mediapipe/tasks-vision')
       return FaceLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
         runningMode: 'VIDEO',
@@ -186,16 +235,19 @@ export async function getSharedFaceLandmarker(): Promise<FaceLandmarker> {
       })
     }
     sharedLandmarkerPromise = (async () => {
+      const vision = await prefetchFaceAssets()
       try {
-        return await withTimeout(create('GPU', LOCAL_WASM_URL), GPU_INIT_TIMEOUT_MS, 'GPU')
+        return await withTimeout(create('GPU', vision), GPU_INIT_TIMEOUT_MS, 'GPU')
       } catch (err) {
         console.warn('[faceEyeGuard] GPU ishga tushmadi, CPU sinab ko\'rilmoqda:', err)
       }
       try {
-        return await create('CPU', LOCAL_WASM_URL)
+        return await create('CPU', vision)
       } catch (err) {
-        console.warn('[faceEyeGuard] lokal WASM ishlamadi, CDN sinab ko\'rilmoqda:', err)
-        return await create('CPU', MEDIAPIPE_WASM_URL)
+        const other = vision.wasmBinaryPath.startsWith(MEDIAPIPE_WASM_URL) ? LOCAL_WASM_URL : MEDIAPIPE_WASM_URL
+        console.warn('[faceEyeGuard] WASM ishlamadi, boshqa manba sinab ko\'rilmoqda:', other, err)
+        const { FilesetResolver } = await import('@mediapipe/tasks-vision')
+        return await create('CPU', await FilesetResolver.forVisionTasks(other))
       }
     })().catch((err) => {
       // Keyingi urinishda qaytadan yuklansin (aks holda xato abadiy keshda qoladi)

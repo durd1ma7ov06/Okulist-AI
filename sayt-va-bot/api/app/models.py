@@ -6,6 +6,7 @@ from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, JSON,
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
+from app.usage import UsageEvent as UsageEvent
 
 
 def _uuid() -> str:
@@ -236,6 +237,7 @@ class Session(Base):
     input_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="voice")
     overall: Mapped[str | None] = mapped_column(String(16), nullable=True)
     app_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    client_source: Mapped[str | None] = mapped_column(String(16))
     # Foydalanuvchi yetib borgan oxirgi bosqich (prep → cover_left → test_od → ...):
     # tugallanmagan sessiyalarda qayerda chiqib ketilganini ko'rsatadi.
     last_step: Mapped[str | None] = mapped_column(String(32), nullable=True)

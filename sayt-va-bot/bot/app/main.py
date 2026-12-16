@@ -36,6 +36,7 @@ if _API_APP.exists() and str(_API_APP) not in _bot_app_pkg.__path__:
     _bot_app_pkg.__path__.append(str(_API_APP))
 
 from app.config import get_bot_settings, prod_bot_conflict
+from app.usage import record_usage
 from app.db import (
     AsyncSessionLocal,
     EyeExerciseLog,
@@ -361,7 +362,9 @@ async def build_latest_pdf(telegram_id: int) -> tuple[bytes, str] | None:
             else None
         )
         eval_out = evaluate_session(results=results_list, lang=user.lang, age_years=age_years)
-        pdf_bytes = generate_session_pdf(
+        # PDF CPU ishi alohida oqimda: aks holda shu vaqt bot boshqa foydalanuvchilarga javob bermaydi
+        pdf_bytes = await asyncio.to_thread(
+            generate_session_pdf,
             session_id=latest_sess.id,
             profile_name=profile.display_name or "Foydalanuvchi",
             birth_year=profile.birth_year,
@@ -559,7 +562,9 @@ async def claim_kiosk_session_and_build_pdf(
                 db.add(Followup(profile_id=db_profile.id, due_at=planned[0], kind=planned[1]))
                 await db.commit()
         patient_name = claim.patient_label or db_profile.display_name or first_name or "Foydalanuvchi"
-        pdf_bytes = generate_session_pdf(
+        # PDF CPU ishi alohida oqimda: aks holda shu vaqt bot boshqa foydalanuvchilarga javob bermaydi
+        pdf_bytes = await asyncio.to_thread(
+            generate_session_pdf,
             session_id=sess.id,
             profile_name=patient_name,
             birth_year=db_profile.birth_year,
@@ -739,11 +744,24 @@ async def cmd_start(message: Message) -> None:
     start_arg = parts[1].strip() if len(parts) > 1 else ""
 
     display_name = _telegram_display_name(message.from_user.first_name, message.from_user.last_name)
-    _, profile = await ensure_user_and_profile(
+    user, profile = await ensure_user_and_profile(
         message.from_user.id, display_name, message.from_user.username,
     )
 
-    if start_arg.startswith(("claim_", "kiosk_")) and len(start_arg) > 6:
+    is_claim = start_arg.startswith(("claim_", "kiosk_")) and len(start_arg) > 6
+    # Telegram may redeliver the same message. Never log the private start argument.
+    try:
+        key = hashlib.sha256(f"{message.chat.id}:{message.message_id}".encode()).hexdigest()
+        async with AsyncSessionLocal() as db:
+            await record_usage(
+                db, event_id=key, source="bot", kind="claim" if is_claim else "start",
+                user_id=user.id, at=message.date.astimezone(timezone.utc),
+            )
+            await db.commit()
+    except Exception:
+        logger.warning("Could not record /start activity")
+
+    if is_claim:
         raw_token = start_arg.split("_", 1)[1].strip()
         try:
             ok, msg_text, short_code = await preview_kiosk_claim(

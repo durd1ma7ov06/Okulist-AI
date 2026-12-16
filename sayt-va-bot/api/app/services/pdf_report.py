@@ -1,10 +1,34 @@
 """Unicode PDF screening report generator using fpdf2."""
 
 from datetime import datetime
+from functools import lru_cache
+import io
 from pathlib import Path
 from typing import Any
 
 from fpdf import FPDF
+
+LOGO_PATH = Path(__file__).resolve().parent.parent / "data" / "logo.png"
+# PDF'da logotip 17 mm (~256 px 380 dpi da). Asl fayl 1254x1254 RGBA: har PDF'da uni to'liq o'lchamda
+# qayta siqish ~150 ms (serverda bir necha barobar ko'p) va PDF'ga ~200 KB qo'shardi.
+LOGO_PX = 256
+
+
+@lru_cache(maxsize=1)
+def _logo_png_bytes() -> bytes | None:
+    """Logotipni bir marta kichraytirib, oq fonga yotqizib keshlaydi (PDF'da u baribir oq badge ustida)."""
+    if not LOGO_PATH.exists():
+        return None
+    from PIL import Image
+
+    with Image.open(LOGO_PATH) as src:
+        img = src.convert("RGBA")
+    img.thumbnail((LOGO_PX, LOGO_PX), Image.LANCZOS)
+    flat = Image.new("RGB", img.size, (255, 255, 255))
+    flat.paste(img, mask=img.getchannel("A"))
+    buf = io.BytesIO()
+    flat.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
 
 
 def _find_unicode_font() -> tuple[Path | None, Path | None]:
@@ -76,13 +100,16 @@ def generate_session_pdf(
     # Header with crisp white logo badge + brand title
     pdf.set_fill_color(15, 118, 110)
     pdf.rect(0, 0, 210, 30, style="F")
-    logo_path = Path(__file__).resolve().parent.parent / "data" / "logo.png"
     text_x = 14
-    if logo_path.exists():
+    try:
+        logo_png = _logo_png_bytes()
+    except Exception:
+        logo_png = None
+    if logo_png:
         pdf.set_fill_color(255, 255, 255)
         pdf.rect(14, 5, 20, 20, style="F")
         try:
-            pdf.image(str(logo_path), x=15.5, y=6.5, w=17, h=17)
+            pdf.image(io.BytesIO(logo_png), x=15.5, y=6.5, w=17, h=17)
             text_x = 38
         except Exception:
             text_x = 14

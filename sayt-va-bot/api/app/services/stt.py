@@ -25,6 +25,9 @@ logger = logging.getLogger("okulist.stt")
 # ketma-ket GEMINI_MAX_FAILS xatodan keyin GEMINI_COOLDOWN_S davomida Gemini chetlab o'tiladi.
 GEMINI_MAX_FAILS = 3
 GEMINI_COOLDOWN_S = 600.0
+# Kvota tugasa (HTTP 429 "exceeded your current quota") u tez tiklanmaydi: birinchi 429 dayoq 30 daqiqa
+# chetlab o'tamiz. 15-dekabr prod logi: har 10 daqiqada yana 3 ta so'rov 429 olib, behuda kutilardi.
+GEMINI_QUOTA_COOLDOWN_S = 1800.0
 _gemini_state = {"fails": 0, "skip_until": 0.0}
 
 
@@ -32,9 +35,14 @@ def gemini_available(now: float | None = None) -> bool:
     return (now if now is not None else time.monotonic()) >= _gemini_state["skip_until"]
 
 
-def _gemini_record(ok: bool, reason: str = "") -> None:
+def _gemini_record(ok: bool, reason: str = "", quota: bool = False) -> None:
     if ok:
         _gemini_state["fails"] = 0
+        return
+    if quota:
+        _gemini_state["fails"] = 0
+        _gemini_state["skip_until"] = time.monotonic() + GEMINI_QUOTA_COOLDOWN_S
+        logger.warning("Gemini kvotasi tugagan (429): %d s ga o'chirildi; faqat Whisper ishlaydi", int(GEMINI_QUOTA_COOLDOWN_S))
         return
     _gemini_state["fails"] += 1
     logger.warning("Gemini harf tanish xatosi (%s/%s): %s", _gemini_state["fails"], GEMINI_MAX_FAILS, reason)
@@ -195,7 +203,7 @@ def _gemini_classify_letter(wav_bytes: bytes, vocab_name: str, settings) -> tupl
         resp = httpx.post(url, json=payload, timeout=float(getattr(settings, "stt_gemini_timeout_s", 4.5)))
         if resp.status_code != 200:
             # Kalit URL ichida: uni logga yozmaymiz, faqat status va qisqa javob
-            _gemini_record(False, f"HTTP {resp.status_code}: {resp.text[:200]!r}")
+            _gemini_record(False, f"HTTP {resp.status_code}: {resp.text[:200]!r}", quota=resp.status_code == 429)
             return None, ""
         data = resp.json()
         raw = (

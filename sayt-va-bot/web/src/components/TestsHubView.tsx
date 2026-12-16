@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { m } from 'framer-motion'
 import { BarChart3, Layers, Leaf, Mic, PlayCircle, ScanEye, Sparkles } from 'lucide-react'
+import { prefetchFaceAssets } from '../lib/faceEyeGuard'
 import type { LangCode } from '../types'
 
 interface TestsHubViewProps {
@@ -34,6 +36,18 @@ export function TestsHubView({
   onRunJudgeDemo,
 }: TestsHubViewProps) {
   const isRu = lang === 'ru'
+
+  // Kamera tahlili fayllari (WASM + yuz modeli, ~8 MB) oldindan yuklanadi: odam test tanlaguncha
+  // tayyor bo'ladi va kamera "tayyorlanmoqda" holatida kutib qolmaydi. Trafik tejash rejimida yo'q.
+  useEffect(() => {
+    if (isOffline) return
+    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+    if (saveData) return
+    const id = window.setTimeout(() => {
+      prefetchFaceAssets().catch(() => undefined)
+    }, 1500)
+    return () => window.clearTimeout(id)
+  }, [isOffline])
 
   return (
     <div className="flex flex-col gap-6">

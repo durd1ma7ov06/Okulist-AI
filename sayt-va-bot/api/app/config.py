@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     eye_vision_api_key: str = ""
     eye_vision_model: str = "gemini-3.5-flash"
     eye_vision_fallback_model: str = "gemini-2.5-flash"
-    eye_vision_timeout_s: float = 20.0
+    eye_vision_timeout_s: float = 12.0  # avval 20 s: Gemini osilib qolsa foydalanuvchi 20 s kutardi
     eye_vision_daily_limit: int = 500
 
     model_config = SettingsConfigDict(
