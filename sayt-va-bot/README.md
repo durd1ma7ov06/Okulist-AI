@@ -8,7 +8,7 @@
 | **Telegram bot va Mini App** | [@okulistAI_bot](https://t.me/okulistAI_bot) |
 | **Tillar** | O‘zbek (lotin va kirill), rus |
 | **Texnologiya** | React 18 + Vite + Tailwind 4 · FastAPI + SQLAlchemy (async) + SQLite · aiogram 3 · faster-whisper · Gemini (ixtiyoriy) |
-| **Avtomatik testlar** | API: 210 ta (pytest) · Sayt: 171 ta (Vitest) |
+| **Avtomatik testlar** | API: 210 ta (pytest) · Sayt: 206 ta (Vitest) |
 
 > Okulist AI — **skrining** vositasi, tashxis qo‘ymaydi. U «okulistga borish kerakmi va qanchalik tez?» degan savolga javob beradi.
 
@@ -305,7 +305,7 @@ Kalitlarsiz ham ishlaydi:
 
 ```bash
 cd api && OKULIST_NO_ENV_FILE=1 .venv/Scripts/python -m pytest -q     # 210 ta test
-cd web && npx tsc -b && npx vitest run && npm run build                # 171 ta test + build
+cd web && npx tsc -b && npx vitest run && npm run build                # 206 ta test + build
 ```
 
 `deploy.sh` testlar yoki build o‘tmasa serverga yuklamaydi.
@@ -366,7 +366,7 @@ Production talablari va ochiq qolgan bandlar: [`docs/RELEASE_GATE_AUDIT.md`](doc
 ## Cheklovlar
 
 - **Klinik tasdiq yo‘q.** Natija okulist tekshiruvi bilan hali solishtirilmagan. Bu pilotning birinchi vazifasi.
-- **Saytdagi harf testi ovoz talab qiladi.** Gapira olmaydiganlar uchun qo‘l ishorasi faqat [qurilmada](../qurilma/README.md) bor.
+- **Saytdagi harf testi ovoz talab qiladi.** Gapira olmaydiganlar uchun **Testlar → «Qo‘l ishorasi bilan (gapirmasdan)»**: E belgisining yo‘nalishi barmoq bilan ko‘rsatiladi, ochiq kaft — «ko‘rinmayapti», kamera ko‘rmasa — tugmalar. Mikrofon kerak emas. Modul qurilmadagi bilan bir xil ([`handGesture.ts`](web/src/lib/handGesture.ts)).
 - **Uy sharoiti nazorat qilinmaydi.** Masofa va yorug‘lik foydalanuvchiga bog‘liq. Kamera masofani faqat taxminan tekshiradi.
 - **Server kichik:** bitta `t3.micro` va SQLite. Pilot uchun yetarli, kengayish rejasi [`../KELAJAK.md`](../KELAJAK.md) da.
 

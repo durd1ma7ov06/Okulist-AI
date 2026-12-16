@@ -172,6 +172,7 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('entry')
 
   const [testMode, setTestMode] = useState<TestMode>('letters')
+  const [gestureInput, setGestureInput] = useState(false)
   const [alphabet, setAlphabet] = useState<LetterAlphabet>('sivtsev')
   const [sessionKind, setSessionKind] = useState<SessionKind>('combined')
   const [suite, setSuite] = useState<ScreeningSuite>('quick')
@@ -701,6 +702,7 @@ export function App() {
     setActiveOrgId(null)
     setSessionKind(kind)
     setTestMode(kind === 'e_chart' ? 'e_chart' : 'letters')
+    setGestureInput(false)
     setSuite(kind === 'full' ? 'full' : 'quick')
     setScreen('test_prep')
   }
@@ -1194,6 +1196,10 @@ export function App() {
               onStartColor={() => startPatientTest('color')}
               onStartCombined={() => startPatientTest('combined')}
               onStartFullSuite={() => startPatientTest('full')}
+              onStartGesture={() => {
+                startPatientTest('e_chart')
+                setGestureInput(true)
+              }}
               onOpenExercises={() => navigateTo('exercises')}
               onOpenEyeScan={() => navigateTo('eye_scan')}
               onOpenValidation={() => navigateTo('validation')}
@@ -1321,6 +1327,7 @@ export function App() {
               distanceMm={distanceMm}
               sessionId={sessionId}
               voiceEnabled={voiceEnabled}
+              gestureInput={gestureInput}
               onExit={() => navigateTo('tests')}
               onComplete={handleODComplete}
             />
@@ -1395,6 +1402,7 @@ export function App() {
               distanceMm={distanceMm}
               sessionId={sessionId}
               voiceEnabled={voiceEnabled}
+              gestureInput={gestureInput}
               onExit={() => navigateTo('tests')}
               onComplete={handleOSComplete}
             />

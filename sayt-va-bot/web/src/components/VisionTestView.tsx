@@ -18,6 +18,9 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFaceEyeGuard } from '../hooks/useFaceEyeGuard'
+import { useHandGesture } from '../hooks/useHandGesture'
+import { releaseCameraStream } from '../lib/media'
+import { GestureCameraPanel } from './GestureCameraPanel'
 import { useVoiceCommand, type VoiceStatusState } from '../hooks/useVoiceCommand'
 import { translations } from '../i18n/translations'
 import {
@@ -60,6 +63,8 @@ interface VisionTestViewProps {
   distanceMm: number
   sessionId: string | null
   voiceEnabled: boolean
+  /** Gapira olmaydiganlar uchun: E-jadvalda javob qo'l ishorasi bilan (qurilmadagi kabi) */
+  gestureInput?: boolean
   onExit?: () => void
   onComplete: (result: EyeTestResultPayload) => void
 }
@@ -152,6 +157,7 @@ export function VisionTestView({
   distanceMm,
   sessionId,
   voiceEnabled,
+  gestureInput = false,
   onExit,
   onComplete,
 }: VisionTestViewProps) {
@@ -391,6 +397,21 @@ export function VisionTestView({
     },
     [alphabet, currentLogMar, finishEye, isRu, items, mode, muted, staircase, t.directions.unknown, trialIndex, trialsThisRow],
   )
+
+  // Qo'l ishorasi: barmoq yo'nalishi = javob, ochiq kaft = «ko'rinmayapti» (qurilmadagi kabi)
+  const gestureMode = mode === 'e_chart' && Boolean(gestureInput)
+  const handPreviewRef = useRef<HTMLCanvasElement | null>(null)
+  const handPaused = pausedForTts || userPaused || eyeGuardWarning !== null
+  const hand = useHandGesture({
+    enabled: gestureMode,
+    active: !handPaused,
+    previewCanvasRef: handPreviewRef,
+    onGesture: (label) => submitAnswer(label === 'open' ? 'unknown' : label),
+  })
+  useEffect(() => {
+    if (!gestureMode) return undefined
+    return () => releaseCameraStream()
+  }, [gestureMode])
 
   const voice = useVoiceCommand({
     enabled: mode === 'letters' ? true : voiceEnabled,
@@ -763,8 +784,12 @@ export function VisionTestView({
             )}
           </div>
         ) : (
-          /* Tumbling E legacy clinical tool (if opened from clinical suite) */
+          /* E-jadval: tugmalar; qo'l ishorasi rejimida ustida kamera oynasi */
           allowTapControls && (
+            <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-3">
+            {gestureMode && (
+              <GestureCameraPanel lang={lang} state={hand} canvasRef={handPreviewRef} paused={handPaused} size={190} />
+            )}
             <div className="mx-auto grid w-full max-w-sm grid-cols-3 gap-2">
               <div />
               <button
@@ -810,6 +835,7 @@ export function VisionTestView({
                 {t.directions.down}
               </button>
               <div />
+            </div>
             </div>
           )
         )}

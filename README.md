@@ -24,7 +24,7 @@ Okulist AI har bir ko‘zning ko‘rish o‘tkirligini alohida baholaydi, rangla
 | **Telegram bot va Mini App** | [@okulistAI_bot](https://t.me/okulistAI_bot) |
 | **Qurilma (kiosk)** | [16-176-216-76.sslip.io](https://16-176-216-76.sslip.io) — klinikadagi iPad’da to‘liq ekran |
 | **Javob berish usullari** | Harfni aytish · halqa yo‘nalishini aytish · **qo‘l ishorasi** (gapira olmaydiganlar uchun) · tugma |
-| **Avtomatik testlar** | **593 ta**, hammasi o‘tadi: API 210, sayt 171, qurilma 212 |
+| **Avtomatik testlar** | **628 ta**, hammasi o‘tadi: API 210, sayt 206, qurilma 212 |
 | **Ovozdan harf tanish** | 58,5% (saralash, 30-noyabr) → **90,5%** (306 ta sintetik ovoz); sozlashda ishlatilmagan 402 ta yangi ovozda 76,4%. Haqiqiy odamlarda — pilotda |
 | **Jamoa** | Sirius Team, UrDU · Durdimatov Mansur — sardor, dastur va qurilma · Ikramov Seymonbek — AI/ML · Ollaberganov Jur’atbek — tadqiqot va taqdimot |
 
@@ -84,7 +84,7 @@ Saytda **Testlar → Ko‘z tahlili** orqali kamerani ochish yoki mavjud suratni
 | **Ekranga yetish yoki qo‘lni barqaror tutish qiyin** | Harfni ovoz bilan aytish mumkin. Kioskda xodim foydalanuvchining javobini tugmalar yoki tashqi klaviatura orqali kiritishi mumkin. |
 | **Mikrofon mavjud emas** | Sayt va kioskda rang testi mikrofonsiz ishlaydi. Kioskda halqa testining qo‘l ishorasi rejimi ham mavjud. |
 
-**Imkoniyat chegaralari.** Saytdagi harf testi ovozli javob talab qiladi. Qo‘l ishorasi rejimi kioskda ishlaydi va kamera qo‘lni ko‘rishi kerak. U to‘rtta yo‘nalish va ochiq kaftni taniydi. Vizual topshiriqlarni bajarish uchun tasvirni ko‘ra olish zarur. Ekran o‘quvchi ayrim belgilar javobini ovoz chiqarib aytishi mumkin, shu sababli bunday sinov natijasini talqin qilishda ehtiyot bo‘ling.
+**Imkoniyat chegaralari.** Saytdagi harf testi ovozli javob talab qiladi; gapira olmaydiganlar uchun saytda ham **Testlar → «Qo‘l ishorasi bilan (gapirmasdan)»** bor (E belgisi, mikrofon kerak emas). Qo‘l ishorasi kamera qo‘lni ko‘rishini talab qiladi; ko‘rmasa, javob tugmalar bilan beriladi. U to‘rtta yo‘nalish va ochiq kaftni taniydi. Vizual topshiriqlarni bajarish uchun tasvirni ko‘ra olish zarur. Ekran o‘quvchi ayrim belgilar javobini ovoz chiqarib aytishi mumkin, shu sababli bunday sinov natijasini talqin qilishda ehtiyot bo‘ling.
 
 ## Kiosk
 

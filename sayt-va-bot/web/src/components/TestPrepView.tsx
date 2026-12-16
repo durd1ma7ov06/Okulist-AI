@@ -51,7 +51,8 @@ export function TestPrepView({
   }, [])
 
   const isRu = lang === 'ru'
-  const needsMic = sessionKind !== 'color'
+  // Rang testi va E-jadval (qo'l ishorasi / tugma) mikrofonsiz o'tadi — gapira olmaydiganlar uchun
+  const needsMic = sessionKind !== 'color' && sessionKind !== 'e_chart'
 
   const [fullName, setFullName] = useState(initialName)
   const [usesGlasses, setUsesGlasses] = useState(initialGlasses)
@@ -105,6 +106,10 @@ export function TestPrepView({
       ? isRu
         ? 'Тест цветов · Подготовка'
         : 'Rang testi · Tayyorlanish'
+      : sessionKind === 'e_chart'
+        ? isRu
+          ? 'Тест жестом руки · Подготовка'
+          : "Qo'l ishorasi testi · Tayyorlanish"
       : sessionKind === 'combined' || sessionKind === 'full'
         ? isRu
           ? 'Полный скрининг · Подготовка'

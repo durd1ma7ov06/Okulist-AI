@@ -33,7 +33,7 @@ Bu hujjatda nima qurilgani, keyin nima qilinishi, qanday tartibda va har bosqich
 | **Ovozdan harfni tanish** | 58,5% → **90,5%** (306 ta sintetik ovoz), sozlashda ishlatilmagan 402 ta yangi ovozda 76,4% |
 | **Haqiqiy ovozlar** | Jamoa va ishtirokchilarning **241 ta** ovozli javobi qurilma va saytda qayd etilgan (29-noyabr – 16-dekabr) |
 | **Raspberry Pi stendi** | Qurilma dasturi Pi’da ishlashga tayyor: kiosk rejimi, kamera va mikrofon ruxsati, avtomatik ishga tushish — [`qurilma/raspberry/`](qurilma/raspberry/) |
-| **Sifat** | 593 ta avtomatik test (API 210, sayt 171, qurilma 212) |
+| **Sifat** | 628 ta avtomatik test (API 210, sayt 206, qurilma 212) |
 | **Infratuzilma** | Ikki server, avtomatik deploy, xatoda orqaga qaytarish, kunlik zaxira |
 | **Foydalanuvchilar bilan ishlash** | Suhbatlar: Urganch (7 kishi, jurnal) va Toshkent (15-dekabr, 10 kishi, qurilmada sinov) |
 

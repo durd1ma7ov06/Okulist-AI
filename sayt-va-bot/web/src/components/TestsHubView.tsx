@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { m } from 'framer-motion'
-import { BarChart3, Layers, Leaf, Mic, PlayCircle, ScanEye, Sparkles } from 'lucide-react'
+import { BarChart3, Hand, Layers, Leaf, Mic, PlayCircle, ScanEye, Sparkles } from 'lucide-react'
 import { prefetchFaceAssets } from '../lib/faceEyeGuard'
 import type { LangCode } from '../types'
 
@@ -14,6 +14,8 @@ interface TestsHubViewProps {
   onStartColor: () => void
   onStartCombined: () => void
   onStartFullSuite: () => void
+  /** Gapira olmaydiganlar uchun: E-jadval, javob qo'l ishorasi yoki tugma bilan */
+  onStartGesture?: () => void
   onOpenExercises: () => void
   onOpenEyeScan: () => void
   onOpenValidation?: () => void
@@ -30,6 +32,7 @@ export function TestsHubView({
   onStartColor,
   onStartCombined,
   onStartFullSuite,
+  onStartGesture,
   onOpenExercises,
   onOpenEyeScan,
   onOpenValidation,
@@ -179,6 +182,19 @@ export function TestsHubView({
           {isRu ? 'Комплексные программы' : "Qo'shimcha kompleks tekshiruvlar"}
         </h3>
         <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {onStartGesture && (
+            <button
+              type="button"
+              disabled={!authReady}
+              onClick={onStartGesture}
+              className="flex min-h-[54px] items-center justify-between rounded-2xl border border-[var(--primary)]/40 bg-[var(--mint-soft)] px-4 py-3 text-left text-xs font-bold hover:border-[var(--primary)]"
+            >
+              <span className="flex items-center gap-2">
+                <Hand className="h-4 w-4 text-[var(--primary)]" />
+                {isRu ? 'Жестом руки (без голоса)' : "Qo'l ishorasi bilan (gapirmasdan)"}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             disabled={!authReady}
