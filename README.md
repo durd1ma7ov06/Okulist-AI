@@ -10,6 +10,12 @@ Okulist AI har bir ko‘zning ko‘rish o‘tkirligini alohida baholaydi, rangla
 
 [Demoni ochish](https://okulist.ursu.uz/demo) · [Sayt](https://okulist.ursu.uz/) · [Telegram bot](https://t.me/okulistAI_bot) · [Testlar](#testlar) · [Inklyuziv imkoniyatlar](#inklyuziv-imkoniyatlar) · [Kiosk](#kiosk) · [Texnik tuzilma](#texnik-tuzilma)
 
+| Hujjat | Ichida nima bor |
+| --- | --- |
+| [**Qurilma (kiosk)**](qurilma/README.md) | Tekshiruv bosqichlari, Golovin–Sivtsev zinapoyasi, ovoz, qo‘l ishorasi, ko‘z skaneri, kod tuzilmasi, **Raspberry Pi** stendiga o‘rnatish |
+| [**Sayt, Telegram bot va API**](sayt-va-bot/README.md) | 6 ta test, natijani baholash qoidalari, bot buyruqlari, rollar, arxitektura, API, xavfsizlik, deploy |
+| [**Kelajak rejasi**](KELAJAK.md) | Pilot, Qurilma 2.0, my.gov.uz va 083, kengayish, biznes model, xavflar |
+
 > **Skrining natijasi** foydalanuvchiga qaysi bosqichda qiyinchilik kuzatilgani va qanday keyingi qadam tavsiya etilishini tushuntiradi. U tibbiy tashxis yoki oftalmolog ko‘rigi o‘rnini bosmaydi.
 
 ## Burilish
@@ -77,6 +83,8 @@ Saytda **Testlar → Ko‘z tahlili** orqali kamerani ochish yoki mavjud suratni
 - Kamera masofa va kerakli ko‘z yopilganini kuzatishga yordam beradi. Xodim zarur bo‘lsa tekshiruvni nazorat qiladi.
 - Yorug‘lik kam bo‘lsa, skaner faqat yetarli sifatda baholay olgan belgilarini ko‘rsatadi. Skanerni o‘tkazib yuborganda avvalgi test natijalari saqlanadi.
 - **Ekranda** ko‘rish o‘tkirligi, rang testi va bajarilgan skaner tahlili jamlanadi. **Telegram PDF** uchun ko‘rish o‘tkirligi va rang testi yuboriladi. Skaner xulosasini kiosk ekranida ko‘rish mumkin.
+
+Qurilma veb-ilova bo‘lgani uchun iPad’dan tashqari Chromium ishlaydigan istalgan kompyuterda ham ochiladi. Raspberry Pi stendiga o‘rnatish skriptlari: [`qurilma/raspberry/`](qurilma/raspberry/) ([yo‘riqnoma](qurilma/README.md#raspberry-pi)).
 
 QR-kodni o‘qita olmasangiz, [@okulistAI_bot](https://t.me/okulistAI_bot) ga `/claim K-XXXXXX` shaklida ekrandagi o‘z kodingizni yuboring. QR-kod va natija kodini boshqalarga bermang.
 
