@@ -16,6 +16,18 @@ Okulist AI har bir ko‘zning ko‘rish o‘tkirligini alohida baholaydi, rangla
 | [**Sayt, Telegram bot va API**](sayt-va-bot/README.md) | 6 ta test, natijani baholash qoidalari, bot buyruqlari, rollar, arxitektura, API, xavfsizlik, deploy |
 | [**Kelajak rejasi**](KELAJAK.md) | Pilot, Qurilma 2.0, **OneID va DMED** integratsiyasi, 083 ma’lumotnoma, **okulistga avtomatik yo‘naltirish**, biznes model, xavflar |
 
+## Bir qarashda
+
+| | |
+| --- | --- |
+| **Ishlab turgan sayt** | [okulist.ursu.uz](https://okulist.ursu.uz/) · namuna natija: [/demo](https://okulist.ursu.uz/demo) |
+| **Telegram bot va Mini App** | [@okulistAI_bot](https://t.me/okulistAI_bot) |
+| **Qurilma (kiosk)** | [16-176-216-76.sslip.io](https://16-176-216-76.sslip.io) — klinikadagi iPad’da to‘liq ekran |
+| **Javob berish usullari** | Harfni aytish · halqa yo‘nalishini aytish · **qo‘l ishorasi** (gapira olmaydiganlar uchun) · tugma |
+| **Avtomatik testlar** | **578 ta**, hammasi o‘tadi: API 204, sayt 162, qurilma 212 |
+| **Ovozdan harf tanish** | 58,5% (saralash, 30-noyabr) → **90,5%** (306 ta sintetik ovoz); sozlashda ishlatilmagan 402 ta yangi ovozda 76,4%. Haqiqiy odamlarda — pilotda |
+| **Jamoa** | Sirius Team, UrDU · Durdimatov Mansur — sardor, dastur va qurilma · Ikramov Seymonbek — AI/ML · Ollaberganov Jur’atbek — tadqiqot va taqdimot |
+
 > **Skrining natijasi** foydalanuvchiga qaysi bosqichda qiyinchilik kuzatilgani va qanday keyingi qadam tavsiya etilishini tushuntiradi. U tibbiy tashxis yoki oftalmolog ko‘rigi o‘rnini bosmaydi.
 
 ## Burilish
