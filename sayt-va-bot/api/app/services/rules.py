@@ -46,6 +46,23 @@ def logmar_to_snellen(logmar: float) -> str:
     return f"6/{denom}"
 
 
+def color_tritan_errors(payload: dict[str, Any], score: dict[str, Any] | None = None) -> int:
+    """Ko'k-sariq (tritan) plastinadagi xatolar: sayt `tritanErrors` yuboradi, qurilma — `plates` ro'yxati."""
+    score = score or {}
+    for src in (score, payload):
+        if src.get("tritanErrors") is not None:
+            return int(src["tritanErrors"])
+    plates = payload.get("plates") or []
+    return sum(1 for p in plates if isinstance(p, dict) and p.get("axis") == "tritan" and not p.get("correct", True))
+
+
+def color_needs_attention(payload: dict[str, Any], score: dict[str, Any] | None = None) -> bool:
+    """2+ xato yoki ko'k-sariq plastina xato — kuzatish (sariq). Tritan buzilishi ko'pincha orttirilgan bo'ladi."""
+    score = score or {}
+    err_count = int(score.get("errors", payload.get("errors", 0)) or 0)
+    return err_count >= 2 or color_tritan_errors(payload, score) >= 1
+
+
 def classify_va_eye(logmar: float) -> str:
     """Classify a single eye's visual acuity per Spec 4.1 conservative thresholds."""
     if logmar <= 0.1 + 1e-9:
@@ -253,7 +270,6 @@ def evaluate_session(
             cards.append(_build_card(rules_by_id["astig_notice"], norm_lang))
         elif code == "color":
             control_ok = payload.get("controlPassed", True)
-            err_count = int(score.get("errors", payload.get("errors", 0)))
             if not control_ok:
                 overall = "invalid"
                 session_status = "invalid"
@@ -278,7 +294,7 @@ def evaluate_session(
                     "timeframe": "Qayta sinov" if norm_lang != "ru" else "Повторный тест",
                     "specialist": "Oftalmolog",
                 })
-            elif err_count >= 2:
+            elif color_needs_attention(payload, score):
                 bump("yellow")
                 cards.append(_build_card(rules_by_id["color_notice"], norm_lang))
         elif code == "eye_photo":

@@ -8,6 +8,8 @@ export type TestMode = 'letters' | 'e_chart'
 export type ScreeningSuite = 'quick' | 'full'
 export type VocabType = 'letters' | 'sivtsev' | 'directions' | 'digits'
 export type Severity = 'green' | 'yellow' | 'red' | 'emergency'
+/** Sessiya yakuniy holati: server «invalid» (nazorat plastinasi) va «incomplete» ham qaytaradi. */
+export type Overall = Severity | 'invalid' | 'incomplete'
 
 export type SessionKind = 'letters' | 'e_chart' | 'color' | 'combined' | 'full'
 
@@ -124,7 +126,7 @@ export interface AdviceCard {
 
 export interface SessionEvaluation {
   session_id: string
-  overall: Severity
+  overall: Overall
   disclaimer: string
   summary_text: string
   ai_explanation?: string

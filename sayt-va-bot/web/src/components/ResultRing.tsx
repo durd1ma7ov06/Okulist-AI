@@ -1,20 +1,23 @@
 import { m } from 'framer-motion'
-import { AlertTriangle, CheckCircle2, ShieldAlert } from 'lucide-react'
-import type { Severity } from '../types'
+import { AlertTriangle, CheckCircle2, HelpCircle, ShieldAlert } from 'lucide-react'
+import type { Overall } from '../types'
 
 interface ResultRingProps {
-  severity: Severity
+  severity: Overall
   label: string
 }
 
 const CONFIG: Record<
-  Severity,
+  Overall,
   { color: string; progress: number; Icon: typeof CheckCircle2 }
 > = {
   green: { color: 'var(--ok)', progress: 1, Icon: CheckCircle2 },
   yellow: { color: 'var(--warn)', progress: 0.68, Icon: AlertTriangle },
   red: { color: 'var(--bad)', progress: 0.42, Icon: ShieldAlert },
   emergency: { color: 'var(--emergency)', progress: 1, Icon: ShieldAlert },
+  // Natija hisoblanmadi: rangli baho bermaymiz, qayta sinov kerak
+  invalid: { color: 'var(--muted)', progress: 0.25, Icon: HelpCircle },
+  incomplete: { color: 'var(--muted)', progress: 0.25, Icon: HelpCircle },
 }
 
 export function ResultRing({ severity, label }: ResultRingProps) {

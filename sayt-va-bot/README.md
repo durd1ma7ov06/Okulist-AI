@@ -8,7 +8,7 @@
 | **Telegram bot va Mini App** | [@okulistAI_bot](https://t.me/okulistAI_bot) |
 | **Tillar** | O‘zbek (lotin va kirill), rus |
 | **Texnologiya** | React 18 + Vite + Tailwind 4 · FastAPI + SQLAlchemy (async) + SQLite · aiogram 3 · faster-whisper · Gemini (ixtiyoriy) |
-| **Avtomatik testlar** | API: 204 ta (pytest) · Sayt: 162 ta (Vitest) |
+| **Avtomatik testlar** | API: 210 ta (pytest) · Sayt: 171 ta (Vitest) |
 
 > Okulist AI — **skrining** vositasi, tashxis qo‘ymaydi. U «okulistga borish kerakmi va qanchalik tez?» degan savolga javob beradi.
 
@@ -128,6 +128,16 @@ Umumiy xulosa uchun quyidagilar ham hisobga olinadi:
 
 Tugallanmagan test `incomplete`, yaroqsiz test `invalid` deb belgilanadi va qizil yoki yashil deb hisoblanmaydi.
 
+**Rang testi** (8 ta plastina: 1 nazorat, 6 qizil-yashil, 1 ko‘k-sariq):
+
+| Javoblar | Natija |
+| --- | --- |
+| Nazorat plastinasi noto‘g‘ri | `invalid`: natija haqiqiy emas, ekran yorqinligi va tungi rejimni tekshirib, qayta o‘tish so‘raladi |
+| 2 va undan ko‘p xato **yoki** ko‘k-sariq plastina xato | 🟡 sariq: oftalmologda rasmiy rang ko‘rish tekshiruvi tavsiya etiladi |
+| 0–1 ta qizil-yashil xato | Rang testi bo‘yicha belgi yo‘q |
+
+Ko‘k-sariq buzilishi ko‘pincha tug‘ma emas, orttirilgan bo‘ladi, shuning uchun bitta xato ham hisobga olinadi. Demo va oflayn rejimda ham xuddi shu qoidalar ishlaydi: [`localEvaluator.ts`](web/src/lib/localEvaluator.ts) `rules.py` bilan bir xil, tavsiya matnlari esa [`advice.json`](api/app/data/advice.json) nusxasidan olinadi (test ikkalasini solishtiradi).
+
 | Natija | Bot qachon eslatadi |
 | --- | --- |
 | emergency | 1 kundan keyin |
@@ -225,7 +235,7 @@ sayt-va-bot/
 │   │   └── data/                 # letter_vocab.json, advice.json
 │   ├── alembic/                  # migratsiyalar
 │   ├── scripts/                  # aniqlik o‘lchovi, pilot hisoboti, zaxira
-│   └── tests/                    # 204 ta test
+│   └── tests/                    # 210 ta test
 ├── web/                          # React 18 + Vite: sayt va Mini App
 │   └── src/
 │       ├── components/           # har bir ekran alohida (Testlar, Natija, Chat, Admin …)
@@ -294,8 +304,8 @@ Kalitlarsiz ham ishlaydi:
 ## Tekshiruv va sifat
 
 ```bash
-cd api && OKULIST_NO_ENV_FILE=1 .venv/Scripts/python -m pytest -q     # 204 ta test
-cd web && npx tsc -b && npx vitest run && npm run build                # 162 ta test + build
+cd api && OKULIST_NO_ENV_FILE=1 .venv/Scripts/python -m pytest -q     # 210 ta test
+cd web && npx tsc -b && npx vitest run && npm run build                # 171 ta test + build
 ```
 
 `deploy.sh` testlar yoki build o‘tmasa serverga yuklamaydi.

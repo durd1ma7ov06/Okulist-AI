@@ -44,7 +44,7 @@ import {
   updateProfile,
   type SessionStep,
 } from './lib/api'
-import { evaluateLocally } from './lib/localEvaluator'
+import { evaluateLocally, type LocalExtras } from './lib/localEvaluator'
 import { demoEvaluation, demoHistory, demoProfile } from './lib/demo'
 import { DESKTOP_DISTANCE_MM, detectOptimalViewingProfile } from './lib/optotype'
 import { initTelegramWebApp, setTelegramBackButton, triggerHaptic } from './lib/telegram'
@@ -204,6 +204,10 @@ export function App() {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [odResult, setOdResult] = useState<EyeTestResultPayload | null>(null)
   const [osResult, setOsResult] = useState<EyeTestResultPayload | null>(null)
+  // Server bo'lmaganda (demo / oflayn) qo'shimcha testlar natijasi shu yerda saqlanadi —
+  // aks holda rang testi va boshqalar yakuniy bahoga qo'shilmay qolardi.
+  const extrasRef = useRef<LocalExtras>({})
+
   const [evaluation, setEvaluation] = useState<SessionEvaluation | null>(null)
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([])
   const [busy, setBusy] = useState(false)
@@ -504,6 +508,7 @@ export function App() {
     setDistanceMm(useDistanceMm)
     setOdResult(null)
     setOsResult(null)
+    extrasRef.current = {}
     setEvaluation(null)
     setSaveError(null)
 
@@ -580,7 +585,7 @@ export function App() {
         )
       }
     }
-    setEvaluation(evaluateLocally(lang, odResult, finalOs, ageYears))
+    setEvaluation(evaluateLocally(lang, odResult, finalOs, ageYears, extrasRef.current))
     setBusy(false)
     setScreen('results')
   }
@@ -618,6 +623,7 @@ export function App() {
     protanDeutanErrors: number
     tritanErrors: number
   }) => {
+    extrasRef.current.color = res
     if (sessionId && !isOffline) {
       try {
         await saveExtraResult(sessionId, 'color', res, {
@@ -1411,6 +1417,7 @@ export function App() {
             <AstigmatismTestView
               lang={lang}
               onComplete={async (res) => {
+                extrasRef.current.astig = res
                 if (sessionId && !isOffline) {
                   await saveExtraResult(sessionId, 'astig', res).catch(() => undefined)
                 }
@@ -1423,6 +1430,7 @@ export function App() {
             <AmslerTestView
               lang={lang}
               onComplete={async (res) => {
+                extrasRef.current.amsler = res
                 if (sessionId && !isOffline) {
                   await saveExtraResult(sessionId, 'amsler', res).catch(() => undefined)
                 }
@@ -1436,6 +1444,7 @@ export function App() {
               lang={lang}
               pxPerMm={pxPerMm}
               onComplete={async (res) => {
+                extrasRef.current.near = res
                 if (sessionId && !isOffline) {
                   await saveExtraResult(sessionId, 'near', res, {}, 400).catch(() => undefined)
                 }

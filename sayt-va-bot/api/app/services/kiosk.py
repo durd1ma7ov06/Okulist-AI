@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import get_db
 from app.models import KioskClaimToken, KioskDevice, Profile, Session, TestResult, User
-from app.services.rules import classify_va_eye, logmar_to_decimal, logmar_to_snellen
+from app.services.rules import classify_va_eye, color_needs_attention, logmar_to_decimal, logmar_to_snellen
 
 
 def hash_kiosk_secret(raw_value: str) -> str:
@@ -177,8 +177,7 @@ def normalize_result_score_and_severity(
         severity = "yellow" if payload.get("unequal_lines") else "green"
     elif test_code == "color":
         control_ok = payload.get("controlPassed", True)
-        err = int(score.get("errors", payload.get("errors", 0)))
-        severity = "invalid" if not control_ok else ("yellow" if err >= 2 else "green")
+        severity = "invalid" if not control_ok else ("yellow" if color_needs_attention(payload, score) else "green")
     elif test_code == "near":
         severity = "yellow" if payload.get("difficulty") else "green"
     return score, severity

@@ -1,4 +1,5 @@
 import { m } from 'framer-motion'
+import { statusLabel } from '../lib/localEvaluator'
 import { formatDate } from '../lib/dateFormat'
 import {
   AlertCircle,
@@ -113,7 +114,7 @@ export function ResultsView({
         </div>
         <ResultRing
           severity={evaluation.overall}
-          label={t.severityLabels[evaluation.overall]}
+          label={statusLabel(lang, evaluation.overall)}
         />
       </div>
 

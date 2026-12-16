@@ -24,7 +24,7 @@ Okulist AI har bir ko‘zning ko‘rish o‘tkirligini alohida baholaydi, rangla
 | **Telegram bot va Mini App** | [@okulistAI_bot](https://t.me/okulistAI_bot) |
 | **Qurilma (kiosk)** | [16-176-216-76.sslip.io](https://16-176-216-76.sslip.io) — klinikadagi iPad’da to‘liq ekran |
 | **Javob berish usullari** | Harfni aytish · halqa yo‘nalishini aytish · **qo‘l ishorasi** (gapira olmaydiganlar uchun) · tugma |
-| **Avtomatik testlar** | **578 ta**, hammasi o‘tadi: API 204, sayt 162, qurilma 212 |
+| **Avtomatik testlar** | **593 ta**, hammasi o‘tadi: API 210, sayt 171, qurilma 212 |
 | **Ovozdan harf tanish** | 58,5% (saralash, 30-noyabr) → **90,5%** (306 ta sintetik ovoz); sozlashda ishlatilmagan 402 ta yangi ovozda 76,4%. Haqiqiy odamlarda — pilotda |
 | **Jamoa** | Sirius Team, UrDU · Durdimatov Mansur — sardor, dastur va qurilma · Ikramov Seymonbek — AI/ML · Ollaberganov Jur’atbek — tadqiqot va taqdimot |
 

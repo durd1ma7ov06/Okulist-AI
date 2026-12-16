@@ -29,7 +29,7 @@ Bu hujjatda nima qurilgani, keyin nima qilinishi, qanday tartibda va har bosqich
 | Sayt va Telegram Mini App: 6 ta test, ko‘z surati tahlili, PDF, eslatma, okulist bilan chat | Natijaning okulist tekshiruvi bilan solishtirilishi (klinik tasdiq) |
 | Qurilma (iPad): harf, halqa (ovoz), halqa (qo‘l ishorasi), rang testi, ko‘z skaneri, QR | Haqiqiy odamlar ovozida aniqlik o‘lchovi |
 | Ovozdan harfni tanish: 58,5% → **90,5%** (sintetik ovozlar), yangi ovozlarda 76,4% | Raspberry Pi stendida sinov |
-| 578 ta avtomatik test (API 204, sayt 162, qurilma 212) | To‘lov tizimi, sertifikat |
+| 593 ta avtomatik test (API 210, sayt 171, qurilma 212) | To‘lov tizimi, sertifikat |
 | Ikki server, avtomatik deploy, orqaga qaytarish, kunlik zaxira | Davlat tizimlari bilan integratsiya |
 | Suhbatlar: Urganch (7 kishi, jurnal) va Toshkent (15-dekabr, 10 kishi) | Hamkor bilan imzolangan shartnoma |
 
